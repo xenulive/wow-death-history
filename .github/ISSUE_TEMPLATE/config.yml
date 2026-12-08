@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How do I...?
+    url: https://github.com/xenulive/wow-death-history/wiki
+    about: The guide to what DeathHistory saves and shows.
+  - name: Questions and ideas
+    url: https://github.com/xenulive/wow-death-history/discussions
+    about: Ask something, suggest a feature, or share how you use the addon.

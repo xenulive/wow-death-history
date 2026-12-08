@@ -1,0 +1,869 @@
+-- DeathHistory 0.39.2-rc.3
+-- Author:  Xenu-Sentinels
+-- Project: wow-death-history
+--          https://github.com/xenulive/wow-death-history
+-- License: MIT, see LICENSE
+local _,A=...
+
+local PREFIX="DeathHistory: "
+
+local DEBUG_LINES=20
+
+local SAY_ROUTE_MAIN="main/nil"
+local sayRouteTraced=SAY_ROUTE_MAIN
+
+function A.sayRouteMoved()
+	sayRouteTraced=nil
+end
+
+function A.say(text)
+	local line=PREFIX..tostring(text)
+	local frame,window,fell=A.chatRoute()
+	if frame~=nil and not pcall(frame.AddMessage,frame,line)then
+		frame,window,fell=nil,"main","none"
+	end
+	if frame==nil then
+		print(line)
+	end
+	local route=window.."/"..tostring(fell)
+	if route~=sayRouteTraced then
+		sayRouteTraced=route
+		A.trace("say",{chatWindow=window,fell=fell},"data")
+	end
+end
+
+local REASONS={
+	absent="the game does not offer it",
+	threw="the game raised an error",
+	secret="hidden by the game",
+	none="the game gave nothing",
+	stale="the recap was from an earlier fight",
+	empty="the recap was empty",
+}
+
+local function reason(rec,key)
+	local why=type(rec.why)=="table"and rec.why[key]or nil
+	return REASONS[why]or"not recorded"
+end
+
+local function count(n,noun)
+	return("%d %s%s"):format(n,noun,n==1 and""or"s")
+end
+
+function A.span(s)
+	s=math.floor(s)
+	local days,hours,minutes=math.floor(s/86400),math.floor(s%86400/3600),math.floor(s%3600/60)
+	local seconds=s%60
+	if days>0 then
+		return count(days,"day")..(hours>0 and(" "..count(hours,"hour"))or"")
+	elseif hours>0 then
+		return count(hours,"hour")..(minutes>0 and(" "..count(minutes,"minute"))or"")
+	elseif minutes>0 then
+		return count(minutes,"minute")..(seconds>0 and(" "..count(seconds,"second"))or"")
+	end
+	return count(s,"second")
+end
+
+function A.shortSpan(s)
+	s=math.floor(s)
+	local days,hours,minutes=math.floor(s/86400),math.floor(s%86400/3600),math.floor(s%3600/60)
+	local seconds=s%60
+	local function pair(a,x,b,y)
+		return a..x..(b>0 and(" "..b..y)or"")
+	end
+	if days>0 then
+		return pair(days,"d",hours,"h")
+	elseif hours>0 then
+		return pair(hours,"h",minutes,"m")
+	elseif minutes>0 then
+		return pair(minutes,"m",seconds,"s")
+	end
+	return s.."s"
+end
+
+local function stamp(at)
+	return A.clockStamp(at)
+end
+
+local function classWord(token)
+	return token:sub(1,1)..token:sub(2):lower()
+end
+
+local function ago(at)
+	local now=type(time)=="function"and A.num(time())or nil
+	if not now or type(at)~="number"then
+		return nil
+	end
+	local s=math.max(0,now-at)
+	if s<60 then
+		return count(math.floor(s),"second").." ago"
+	elseif s<3600 then
+		return count(math.floor(s/60),"minute").." ago"
+	elseif s<86400 then
+		return count(math.floor(s/3600),"hour").." ago"
+	end
+	return count(math.floor(s/86400),"day").." ago"
+end
+
+local KINDS={
+	player="a player",
+	creature="a creature",
+	pet="a pet",
+	vehicle="a vehicle",
+	object="an object",
+	self="yourself",
+	environment="the environment",
+}
+
+function A.capturedKillerName(rec)
+	local k=rec.killer
+	if type(k)~="table"then
+		return nil
+	end
+	local name=k.name
+	if not name and type(k.environment)=="string"then
+		name=k.environment:lower()
+	end
+	name=name or KINDS[k.kind]or"something"
+	if k.from=="target"then
+		return"probably "..name
+	end
+	return name
+end
+
+function A.killerName(rec)
+	local typed=A.typedKiller(rec)
+	if typed then
+		return typed.." (typed)"
+	end
+	return A.capturedKillerName(rec)
+end
+
+function A.killerClass(rec,captured)
+	local k=rec.killer
+	if type(k)~="table"or k.kind~="player"or(not captured and A.typedKiller(rec))then
+		return nil
+	end
+	return A.str(k.class)
+end
+
+function A.typeLabel(rec)
+	return A.TYPE_LABELS[A.classify(rec)]
+end
+
+function A.summaryLine(rec,linked)
+	local killer=A.killerName(rec)or"an unknown killer"
+	local parts={linked and A.deathLink(rec.id,killer)or killer}
+	if rec.encounter and rec.encounter.name then
+		parts[#parts+1]=rec.encounter.name
+	end
+	parts[#parts+1]=rec.zone or"an unknown zone"
+	parts[#parts+1]=ago(rec.at)
+	return table.concat(parts,", ").." ("..A.typeLabel(rec)..")"
+end
+
+local HOW={
+	corpse="ran back to the corpse",
+	["spirit-healer"]="spirit healer",
+	resurrected="resurrected by another player",
+	self="came back on their own",
+}
+
+function A.detailLines(rec,colored)
+	local lines={}
+	local function add(label,text)
+		lines[#lines+1]={label=label,text=text}
+	end
+	local function dim(text)
+		return A.tone(colored,text,A.color("dim"))
+	end
+
+	local head=("death #%d"):format(rec.id)
+	local when=stamp(rec.at)
+	if when then
+		head=head..", "..when
+	end
+	add(nil,head..", "..A.tone(colored,A.typeLabel(rec),A.typeColor(A.classify(rec)))
+		..(rec.simulated and", simulated"or""))
+
+	local k=rec.killer
+	if A.typedKiller(rec)then
+		add("Killer",A.killerName(rec))
+	elseif type(k)=="table"then
+		local class=A.killerClass(rec)
+		local line=class and A.tone(colored,A.killerName(rec),A.classColor(class))or A.killerName(rec)
+		if k.creatureID then
+			line=line..", "..dim("creature "..k.creatureID)
+		end
+		if k.amount then
+			line=line..", "..A.tone(colored,k.amount,A.color("figureBad")).." damage"
+		end
+		if k.spellId then
+			line=line..", "..dim("spell "..k.spellId)
+		end
+		add("Killer",line)
+	else
+		add("Killer","missing, "..reason(rec,rec.why and rec.why.recap and"recap"or"killer"))
+	end
+
+	local where=rec.zone or("zone missing, "..reason(rec,"zone"))
+	if rec.subzone then
+		where=where..", "..rec.subzone
+	end
+	if rec.instance and rec.instance.name then
+		where=where..", in "..rec.instance.name
+	end
+	if rec.encounter and rec.encounter.name then
+		where=where..", fighting "..rec.encounter.name
+	end
+	if rec.x and rec.y then
+		where=where..", at "..dim(("%.2f, %.2f"):format(rec.x*100,rec.y*100))
+	else
+		where=where..", position missing, "..reason(rec,"x")
+	end
+	add("Where",where)
+
+	local db=A.db()
+	local chars=db and db.chars
+	local char=type(chars)=="table"and rec.char and chars[rec.char]or nil
+	local token=type(char)=="table"and type(char.class)=="string"and char.class or nil
+	local class=token and A.tone(colored,classWord(token),A.classColor(token))
+	local name=A.charName(char)
+	local who={}
+	if name then
+		who[1]=A.tone(colored,name,A.classColor(token))
+	end
+	if rec.level then
+		who[#who+1]="Level "..A.tone(colored,rec.level,A.color("figureLevel"))..(class and(" "..class)or"")
+	elseif class then
+		who[#who+1]=class
+	end
+	if type(rec.talents)=="table"and#rec.talents>0 then
+		who[#who+1]="talents "..table.concat(rec.talents,"/")
+	end
+	if rec.combat then
+		who[#who+1]="in combat"
+	end
+	if#who>0 then
+		add("Who",table.concat(who,", "))
+	end
+
+	local build=A.talentsLine(rec)
+	if build then
+		add("Build",build)
+	end
+
+	if type(rec.party)=="table"and#rec.party>0 then
+		local members={}
+		for i,m in ipairs(rec.party)do
+			local about={}
+			if m.class then
+				about[#about+1]=classWord(m.class)
+			end
+			if m.level then
+				about[#about+1]=tostring(m.level)
+			end
+			local memberClass=type(m.class)=="string"and m.class or nil
+			members[i]=A.tone(colored,m.name or"someone",A.classColor(memberClass))
+				..(#about>0 and(" "..dim("("..table.concat(about," ")..")"))or"")
+		end
+		add("Group",table.concat(members,", "))
+	end
+
+	if type(rec.gear)=="table"then
+		local n=0
+		for _ in pairs(rec.gear)do
+			n=n+1
+		end
+		add("Gear",count(n,"item").." equipped"..(rec.durability
+			and(", durability %d of %d"):format(rec.durability.current,rec.durability.max)or""))
+	end
+
+	local times={}
+	if rec.session then
+		times[#times+1]=A.span(rec.session).." into the session"
+	end
+	if rec.played then
+		times[#times+1]=A.span(rec.played).." played"
+	end
+	if#times>0 then
+		add("Time",table.concat(times,", "))
+	end
+
+	local after=rec.after
+	if rec.simulated then
+		add("After","simulated, no return to life")
+	elseif type(after)=="table"and after.how then
+		add("After",(HOW[after.how]or after.how)
+			..(after.seconds and(", "..A.tone(colored,A.span(after.seconds),A.color("figureTime")).." dead")or""))
+	elseif db and type(db.open)=="table"and db.open.id==rec.id then
+		add("After","not back to life yet")
+	else
+		add("After","not recorded")
+	end
+
+	local recap=A.recapText(rec,colored)
+	if recap then
+		add("Recap",recap)
+	end
+	return lines
+end
+
+local SCHOOLS={[1]="Physical",[2]="Holy",[4]="Fire",[8]="Nature",[16]="Frost",[32]="Shadow",[64]="Arcane"}
+
+local function grouped(n)
+	local s=("%d"):format(math.floor(n))
+	local out
+	repeat
+		s,out=s:sub(1,-4),s:sub(-3)..(out and(","..out)or"")
+	until s==""
+	return out
+end
+
+local function hitName(e)
+	if e.event=="SWING_DAMAGE"then
+		return"Melee"
+	end
+	if not e.spellId then
+		return"Damage"
+	end
+	local getName=type(C_Spell)=="table"and C_Spell.GetSpellName or nil
+	return A.str((A.ask(getName,e.spellId)))or("spell "..e.spellId)
+end
+
+local function hitTone(colored,e,text)
+	if e.event=="SWING_DAMAGE"then
+		return text
+	end
+	return A.tone(colored,text,A.schoolColor(e.school))
+end
+
+local function recapHead(rec,colored)
+	local damage=rec.damage
+	if type(damage)~="table"then
+		return nil
+	end
+	local head="damage"
+	if damage.total then
+		head=(damage.partial and"at least "or"")..A.tone(colored,grouped(damage.total),A.color("figureBad")).." damage"
+	end
+	if damage.seconds and#rec.recap>1 then
+		head=head..(" in %.1f s"):format(damage.seconds)
+	end
+	if rec.attackers then
+		head=head.." from "..rec.attackers..(rec.attackers==1 and" enemy"or" enemies")
+		if rec.attackersHidden then
+			head=head..", "..rec.attackersHidden.." unseen"
+		end
+	elseif rec.attackersHidden then
+		head=head.." from "..rec.attackersHidden.." unseen"
+	end
+	local near=rec.nearby
+	if type(near)=="table"and near.creatures and near.players then
+		head=head..", "..(near.creatures+near.players).." on nameplates"
+	end
+	return head
+end
+
+function A.recapText(rec,colored)
+	if type(rec.recap)~="table"or#rec.recap==0 then
+		return nil
+	end
+	local hits={}
+	for i,e in ipairs(rec.recap)do
+		hits[i]=hitTone(colored,e,hitName(e)..(e.amount and(" "..e.amount)or""))
+	end
+	local list=table.concat(hits,", ")
+	local head=recapHead(rec,colored)
+	if not head then
+		return list
+	end
+	return head..": "..list
+end
+
+local function recapHeading(rec,colored)
+	local damage=type(rec.damage)=="table"and rec.damage or nil
+	local parts={}
+	if damage and damage.total then
+		parts[1]=(damage.partial and"at least "or"")..A.tone(colored,grouped(damage.total),A.color("figureBad"))
+	end
+	if damage and damage.seconds and#rec.recap>1 then
+		parts[#parts+1]=("in %.1fs"):format(damage.seconds)
+	end
+	if rec.attackers then
+		parts[#parts+1]=rec.attackers..(rec.attackers==1 and" enemy"or" enemies")
+	end
+	return#parts>0 and table.concat(parts,"  ")or nil
+end
+
+function A.recapColumns(rec,colored)
+	if type(rec.recap)~="table"or#rec.recap==0 then
+		return nil
+	end
+	local out={hits={},heading=recapHeading(rec,colored)}
+	local least,most,read=nil,nil,0
+	for i,e in ipairs(rec.recap)do
+		local swing=e.event=="SWING_DAMAGE"
+		local name=hitName(e)
+		local amount=type(e.amount)=="number"and e.amount or nil
+		if amount and i>1 then
+			read=read+1
+			least=(least==nil or amount<least)and amount or least
+			most=(most==nil or amount>most)and amount or most
+		end
+		out.hits[i]={
+			name=name,
+			label=(swing and i==1)and"Melee, killing blow"or name,
+			amount=amount,
+			age=type(e.age)=="number"and e.age or nil,
+			color=not swing and A.schoolEntry(e.school)or nil,
+			swing=swing,
+			killing=i==1,
+		}
+	end
+	local kill=out.hits[1]
+	local parts={recapHead(rec,colored)}
+	parts[#parts+1]="killed by "..hitTone(colored,rec.recap[1],kill.name)
+		..(kill.amount and(" "..A.tone(colored,tostring(kill.amount),A.color("figureBad")))or"")
+	local rest=#out.hits-1
+	if rest>0 then
+		parts[#parts+1]="then "..count(rest,"hit")
+			..(read>=2 and(" of "..tostring(least).." to "..tostring(most))or"")
+	end
+	out.line=table.concat(parts,", ")
+	return out
+end
+
+function A.recapTooltipLines(rec,colored)
+	if type(rec.recap)~="table"or#rec.recap==0 then
+		return nil
+	end
+	local out={}
+	for _,e in ipairs(rec.recap)do
+		local what=hitName(e)
+		local school=e.event~="SWING_DAMAGE"and SCHOOLS[e.school]or nil
+		if school then
+			what=what.." ("..school..")"
+		end
+		local cols={e.name or KINDS[e.kind]or"something",hitTone(colored,e,what)}
+		if e.amount then
+			cols[#cols+1]=hitTone(colored,e,tostring(e.amount))
+		end
+		if e.age then
+			cols[#cols+1]=("%.1f s"):format(e.age)
+		end
+		out[#out+1]=table.concat(cols,"   ")
+	end
+	local damage=rec.damage
+	if type(damage)=="table"then
+		local foot={}
+		if damage.total then
+			foot[1]=(damage.partial and"at least "or"")..A.tone(colored,grouped(damage.total),A.color("figureBad"))
+				..(damage.maxHealth and(" of "..grouped(damage.maxHealth).." max health")or" damage")
+		end
+		if damage.events then
+			foot[#foot+1]=count(damage.events,"hit")
+		end
+		if#foot>0 then
+			out[#out+1]=table.concat(foot,", ")
+		end
+	end
+	return out
+end
+
+local REFUSED={
+	["not-loaded"]="saved data is not loaded",
+	["newer-schema"]="the saved file was written by a newer version, so nothing new is saved",
+	["no-codec"]="the game offers no way to encode a backup",
+	smaller="the saved file held fewer deaths than the backup, so the backup was kept",
+	lost="saved deaths went missing on this character, so the backup is kept until /dh restore or /dh reset",
+	none="no backup on this character",
+	unreadable="this character's backup could not be read",
+	shape="this character's backup holds no deaths",
+	newer="this character's backup was written by a newer version",
+	["too-large"]="the deaths merged would pass the limit of what the game can load, so nothing was merged; /dh room makes room first",
+}
+
+local REFUSED_PINNED={
+	none="no pinned copy on this character; a reset of saved deaths writes one",
+	unreadable="this character's pinned copy could not be read",
+	shape="this character's pinned copy holds no deaths",
+	newer="this character's pinned copy was written by a newer version",
+}
+
+local SLOT_NAMES={current="this character's backup",pinned="this character's pinned copy"}
+
+function A.backupRefusal(why)
+	return REFUSED[why]or("the backup did not read back the same (%s), so the one before it was kept"):format(tostring(why))
+end
+
+local function backupLines()
+	local held=A.backupHeld()
+	if held then
+		A.say(("backup: %s, %d bytes, saved %s"):format(count(held.count,"death"),A.num(held.bytes)or 0,
+			stamp(held.at)or"at an unknown time"))
+	elseif A.backupAvailable()then
+		A.say("no backup on this character yet; one is written at each logout")
+	else
+		A.say(REFUSED["no-codec"])
+	end
+	local refused=A.charStore and A.charStore.backupRefused
+	if type(refused)=="table"then
+		A.say(("the last logout wrote no backup: %s"):format(A.backupRefusal(refused.why)))
+	end
+	local pinned=A.pinnedHeld()
+	if pinned then
+		A.say(("pinned copy: %s, saved %s"):format(count(pinned.count,"death"),stamp(pinned.at)or"at an unknown time"))
+	end
+end
+
+local function restoreRefusal(slot,why)
+	if why=="slot"then
+		return("restore takes pinned or nothing after it, not %s"):format(slot)
+	end
+	return(slot=="pinned"and REFUSED_PINNED[why])or REFUSED[why]or tostring(why)
+end
+
+function A.restorePreviewLine(slot)
+	local value,held=A.backupPreview(slot)
+	if not value then
+		return restoreRefusal(slot,held),false
+	end
+	local db=A.db()
+	return("type /dh restore %sconfirm to merge the %s in %s, saved %s, into the %d saved now"):format(
+		slot=="current"and""or(slot.." "),count(#value.deaths,"death"),SLOT_NAMES[slot],
+		stamp(held.at)or"at an unknown time",db and type(db.deaths)=="table"and#db.deaths or 0),true,held
+end
+
+function A.restoreConfirmLine(slot)
+	local back,moved=A.restore(slot)
+	if not back then
+		return restoreRefusal(slot,moved),false
+	end
+	return("%s came back from the %s, %d saved now%s"):format(count(back,"death"),
+		slot=="pinned"and"pinned copy"or"backup",#A.savedDB().deaths,
+		moved>0 and(", and "..count(moved,"later death").." took a new number")or""),true
+end
+
+local function restoreWord(rest)
+	local slot,confirm=rest,false
+	if rest=="confirm"then
+		slot,confirm="",true
+	elseif rest:sub(-8)==" confirm"then
+		slot,confirm=rest:sub(1,-9),true
+	end
+	if slot==""then
+		slot="current"
+	end
+	if not confirm then
+		A.say((A.restorePreviewLine(slot)))
+		return
+	end
+	A.say((A.restoreConfirmLine(slot)))
+end
+
+local TYPED_REFUSED={
+	["no-death"]="no saved death has that number",
+	sandbox="the sandbox is up, so nothing is typed. /reload ends it",
+	captured="the game named this death's killer, so it cannot be typed over",
+	empty="that death has no typed killer to clear",
+	["too-long"]=("that name is too long; a typed killer holds at most %d bytes, and an accented letter takes two or more"):format(A.TYPED_MAX),
+}
+
+function A.typedRefusal(why)
+	return TYPED_REFUSED[why]or REFUSED[why]or tostring(why)
+end
+
+local function killerWord(msg)
+	local id,name=strtrim(msg or""):match("^%S+%s+(%d+)%s*(.*)$")
+	if not id then
+		A.say("type /dh killer <number> <name> to type a death's killer, or /dh killer <number> to clear it")
+		return
+	end
+	local rec,why=A.typeKiller(tonumber(id),name)
+	if not rec then
+		A.say(A.typedRefusal(why))
+		return
+	end
+	local which=A.deathLink(rec.id,("death #%d"):format(rec.id))
+	if A.typedKiller(rec)then
+		A.say(("%s's killer reads %s"):format(which,A.killerName(rec)))
+	else
+		A.say(("%s's typed killer was cleared"):format(which))
+	end
+	A.refreshJournal(rec)
+end
+
+function A.resetRefusal(why)
+	if REFUSED[why]then
+		return REFUSED[why]..", so nothing was deleted"
+	end
+	return("the copy a reset keeps did not read back the same (%s), so nothing was deleted"):format(tostring(why))
+end
+
+function A.resetConfirmLine()
+	local n,why=A.reset()
+	if not n then
+		return A.resetRefusal(why),nil
+	end
+	return count(n,"death").." deleted",n
+end
+
+function A.roomPreview()
+	local size=A.storedSize()
+	if not A.roomDue(size)then
+		return nil,size
+	end
+	return(A.roomSelection(A.db())),size
+end
+
+local function roomLeftLine(size)
+	return("there is room: the file is %s full, and making room is offered from %d%%"):format(
+		(A.sizeShare(size)),math.floor(A.ROOM_SHARE*100+0.5))
+end
+
+local function roomLines()
+	local n,size=A.roomPreview()
+	if not n then
+		return{roomLeftLine(size)}
+	end
+	return{("the file is %s full: the %s go to bring it under half"):format((A.sizeShare(size)),count(n,"oldest death")),
+		"type /dh room confirm to remove them; a copy is kept, and /dh restore pinned brings it back"}
+end
+
+function A.roomConfirmLine()
+	local function refuse(line,why)
+		A.trace("store",{op="room-refused",reason=why},"data")
+		return line,nil
+	end
+	if A.sandboxed()then
+		return refuse(A.sandboxRefusal("room"),"sandbox")
+	end
+	local ok,why=A.writable()
+	if not ok then
+		return refuse(A.resetRefusal(why),why)
+	end
+	local db=A.savedDB()
+	local size=A.storedSize(db)
+	local n=A.roomDue(size)and A.roomSelection(db)or 0
+	if n==0 then
+		return refuse(roomLeftLine(size),"room")
+	end
+	local pinned,pwhy=A.pinBackup()
+	if not pinned then
+		return refuse(A.resetRefusal(pwhy),pwhy)
+	end
+	local kept={}
+	for i=n+1,#db.deaths do
+		kept[#kept+1]=db.deaths[i]
+	end
+	db.deaths=kept
+	db.pruned=(A.num(db.pruned)or 0)+n
+	A.removed(n)
+	if db.open and A.find(db.open.id)==nil then
+		db.open=nil
+	end
+	A.mark()
+	A.trace("store",{op="room",n=n,held=#kept},"data")
+	A.redrawMap()
+	A.refreshJournal()
+	A.dropKillerIndex()
+	A.brokerRefresh()
+	return("%s removed, oldest first; /dh restore pinned brings them back"):format(count(n,"death")),n
+end
+
+local function sizeWordLines()
+	local n,size=A.roomPreview()
+	local lines=A.sizeLines(size)
+	if n then
+		lines[#lines+1]=("the file is %s full: the %s go to bring it under half. /dh room shows them"):format(
+			(A.sizeShare(size)),count(n,"oldest death"))
+	end
+	return lines
+end
+
+local CEILING_NO_SANDBOX="the ceiling is set inside the sandbox alone. /dh debug sandbox starts it"
+local CEILING_USAGE="/dh debug ceiling takes a whole number from 1 to 262143, or clear"
+
+local function ceilingWord(rest)
+	if not A.sandboxed()then
+		A.say(CEILING_NO_SANDBOX)
+		return
+	end
+	if rest=="clear"then
+		A.setSandboxCeiling(nil)
+		A.say("ceiling: the sandbox measures against the game's limit again")
+	elseif A.setSandboxCeiling(tonumber(rest:match("^%d+$")or""))then
+		A.say(("ceiling: the sandbox measures against %s"):format(count(tonumber(rest),"value")))
+	else
+		A.say(CEILING_USAGE)
+		return
+	end
+	A.trace("sandbox",{state="ceiling",ceiling=tonumber(rest)},"data")
+	A.repaintSettingsTab()
+end
+
+function A.refusedText(why)
+	return REFUSED[why]or tostring(why)
+end
+
+function A.sandboxRefusal(word)
+	return("/dh %s writes the saved deaths, so the sandbox refuses it. /reload ends the sandbox"):format(word)
+end
+
+local SANDBOX_REFUSES={killer=true,simulate=true,backup=true,restore=true,reset=true}
+
+local NO_SANDBOX="the fixture writes into the sandbox alone. /dh debug sandbox starts it"
+
+function A.sandboxWord()
+	local box=A.startSandbox()
+	if not box then
+		A.say(REFUSED["not-loaded"])
+		return nil,"not-loaded"
+	end
+	A.trace("sandbox",{state="started"},"data")
+	A.say(("sandbox: this session reads a store of %d deaths, and the saved deaths are untouched. "
+		.."/dh debug fixture fills it, and /reload ends it"):format(#box.deaths))
+	return box
+end
+
+function A.fixtureWord()
+	local n,why=A.fillFixture()
+	A.say(n and("fixture: the sandbox holds %s"):format(count(n,"generated death"))or NO_SANDBOX)
+	return n,why
+end
+
+local COMMAND_KEYS={
+	[""]="journal",drops="drops",settings="settings",last="last",stats="stats",
+	simulate="simulate",["simulate clear"]="simulate clear",backup="backup",debug="debug",
+	["debug sandbox"]="debug sandbox",["debug fixture"]="debug fixture",
+	["debug fixture clear"]="debug fixture clear",["debug clear"]="debug clear",reset="reset",
+	["reset confirm"]="reset confirm",size="size",room="room",["room confirm"]="room confirm",
+	["debug ceiling"]="debug ceiling",["debug forbidden"]="debug forbidden",
+}
+local COMMAND_LEADS={perf="perf",killer="killer",restore="restore",window="window"}
+
+SLASH_DEATHHISTORY1="/deathhistory"
+SLASH_DEATHHISTORY2="/dh"
+
+SlashCmdList.DEATHHISTORY=function(msg)
+	local word=strtrim(msg or""):lower():gsub("%s+"," ")
+	local db=A.db()
+	A.trace("command",{op=COMMAND_KEYS[word]or(word:match("^debug ceiling ")and"debug ceiling")
+		or COMMAND_LEADS[word:match("^%S+")or""]or"other"},"data")
+	if word=="drops"then
+		local caught=0
+		for r,d in pairs(A.drops)do
+			caught=caught+1
+			A.say(("%s, %d times, first error: %s"):format(r,d.count,tostring(d.err)))
+		end
+		if caught==0 then
+			A.say("no failures caught")
+		end
+	elseif word=="settings"then
+		A.panelWordTyped("settings")
+		local ok,why=A.openSettings()
+		if not ok then
+			A.say(why)
+		end
+	elseif word=="perf"or word:sub(1,5)=="perf "then
+		local rest=word:sub(6)
+		A.reportPerf(rest~=""and rest or nil)
+	elseif not db then
+		A.say(REFUSED["not-loaded"])
+	elseif A.sandboxed()and SANDBOX_REFUSES[word:match("^%S+")]then
+		A.say(A.sandboxRefusal(word:match("^%S+")))
+	elseif word==""then
+		A.toggleJournal()
+	elseif word=="last"then
+		local rec=A.last()
+		if rec then
+			A.say(count(#db.deaths,"death").." saved. Last: "..A.summaryLine(rec,true))
+			for _,line in ipairs(A.detailLines(rec))do
+				A.say(line.label and(line.label..": "..line.text)or line.text)
+			end
+			local ok,bests=pcall(A.bestsLine,rec)
+			if not ok then
+				A.drop("bests",bests)
+			elseif bests then
+				A.say(bests)
+			end
+		else
+			A.say("no deaths saved")
+		end
+		if A.newer then
+			A.say(REFUSED["newer-schema"])
+		end
+	elseif word=="stats"then
+		local stats=A.stats(db.deaths)
+		if stats.count>0 then
+			A.say(count(stats.count,"death").." counted")
+		end
+		for _,line in ipairs(A.statsLines(stats))do
+			local name=line.search and A.searchLink(line.search,line.text)or line.text
+			local text=line.n and(name..", "..count(line.n,"death"))or name
+			A.say(line.label and(line.label..": "..text)or text)
+		end
+	elseif word=="killer"or word:sub(1,7)=="killer "then
+		killerWord(msg)
+	elseif word=="simulate"then
+		local rec,why=A.simulate()
+		if rec then
+			A.say(("simulated death #%d saved (%s)"):format(rec.id,A.typeLabel(rec)))
+		else
+			A.say(REFUSED[why]or tostring(why))
+		end
+	elseif word=="simulate clear"then
+		local n,why=A.clearSimulated()
+		if n then
+			A.say(count(n,"simulated death").." removed")
+		else
+			A.say(REFUSED[why]or tostring(why))
+		end
+	elseif word=="backup"then
+		backupLines()
+	elseif word=="restore"or word:sub(1,8)=="restore "then
+		restoreWord(word:sub(9))
+	elseif word=="debug"then
+		local lines=A.debugLines(DEBUG_LINES)
+		if#lines==0 then
+			A.say("the debug log is empty")
+		end
+		for _,line in ipairs(lines)do
+			A.say(line)
+		end
+	elseif word=="debug forbidden"then
+		A.controlWord()
+	elseif word=="debug sandbox"then
+		A.sandboxWord()
+	elseif word=="debug fixture"then
+		A.fixtureWord()
+	elseif word=="debug fixture clear"then
+		local n=A.clearFixture()
+		A.say(n and("fixture: %s removed from the sandbox"):format(count(n,"generated death"))or NO_SANDBOX)
+	elseif word=="window"or word:sub(1,7)=="window "then
+		A.windowWord(word:sub(8))
+	elseif word=="debug clear"then
+		local n=A.debugClear()
+		A.say(("debug log cleared, %d %s removed"):format(n,n==1 and"entry"or"entries"))
+	elseif word=="reset"then
+		A.say(("type /dh reset confirm to delete all %s; a copy is kept, and /dh restore pinned brings it back"):format(
+			count(#db.deaths,"saved death")))
+	elseif word=="reset confirm"then
+		A.say((A.resetConfirmLine()))
+	elseif word=="size"then
+		for _,line in ipairs(sizeWordLines())do
+			A.say(line)
+		end
+	elseif word=="room"then
+		for _,line in ipairs(roomLines())do
+			A.say(line)
+		end
+	elseif word=="room confirm"then
+		A.say((A.roomConfirmLine()))
+	elseif word=="debug ceiling"or word:sub(1,14)=="debug ceiling "then
+		ceilingWord(word:sub(15))
+	else
+		A.say("/deathhistory or /dh opens the journal; it also takes last, stats, killer, simulate, simulate clear, settings, backup, restore, drops, perf, perf trace, debug, debug forbidden, debug sandbox, debug fixture, debug ceiling, window, size, room or reset")
+	end
+end
