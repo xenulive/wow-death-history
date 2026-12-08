@@ -1,0 +1,76 @@
+name: Something isn't working
+description: A death wasn't saved, a window shows something wrong, or the addon shows an error.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+
+        This page is public. Paste the debug log freely, since it holds no player names, but don't paste your saved files: a saved death can name the players you were grouped with and a player who killed you.
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Open the journal with `/dh` and click the About tab. The version is under the addon's name. It is also on the line DeathHistory prints when you log in.
+      placeholder: "0.x.y"
+    validations:
+      required: true
+
+  - type: input
+    id: client
+    attributes:
+      label: Game client
+      description: WoW Forever or Retail.
+      placeholder: "Forever"
+    validations:
+      required: true
+
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you were doing, what you saw, and roughly when. For a death, say where you died, what killed you and whether you were in a group, a dungeon or a raid.
+      placeholder: |
+        I died to a boss in a dungeon. The death is in the journal, but it names no killer.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      placeholder: The journal names the boss as the killer, as it does for my other deaths.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: Leave this empty if you don't know. It happened once is a useful answer too.
+      placeholder: |
+        1. Open the journal with /dh
+        2. Click the Instances tab
+        3. ...
+
+  - type: textarea
+    id: debug
+    attributes:
+      label: Debug log
+      description: |
+        Type `/dh debug` after the death that went wrong, and paste what it prints. It shows what DeathHistory decided at your last few deaths.
+      render: text
+
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: If something looks wrong on screen, drag a screenshot into this box.
+
+  - type: input
+    id: addons
+    attributes:
+      label: Other addons
+      description: Optional. Any addons that change the game's windows, tooltips, nameplates or the world map, such as ElvUI or Plater.

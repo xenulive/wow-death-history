@@ -1,0 +1,11 @@
+<!-- DeathHistory 0.39.2-rc.3
+     Author:  Xenu-Sentinels
+     Project: wow-death-history
+              https://github.com/xenulive/wow-death-history
+     License: MIT, see LICENSE -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.blizzard.com/wow/ui/ ..\FrameXML\UI.xsd">
+	<Frame name="DeathHistoryMapPinTemplate" mixin="DeathHistoryMapPinMixin" enableMouse="true" enableMouseMotion="true" virtual="true">
+		<Size x="10" y="10"/>
+	</Frame>
+	<Frame name="DeathHistoryMapHeatTemplate" mixin="DeathHistoryMapHeatMixin" enableMouse="false" virtual="true"/>
+</Ui>

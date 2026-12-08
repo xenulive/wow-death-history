@@ -1,0 +1,10 @@
+<!-- DeathHistory 0.39.2-rc.3
+     Author:  Xenu-Sentinels
+     Project: wow-death-history
+              https://github.com/xenulive/wow-death-history
+     License: MIT, see LICENSE -->
+<Bindings>
+    <Binding name="DEATHHISTORY_TOGGLE" category="BINDING_HEADER_DEATHHISTORY">
+        DeathHistory_Toggle()
+    </Binding>
+</Bindings>
