@@ -4,59 +4,52 @@
 
 **A World of Warcraft addon that remembers every death on every character you play.**
 
-Each time you die, DeathHistory saves where it happened, what killed you, the hits that did it, your
-talent build, and how you came back to life. Open the journal to look back over every death, see
-where you die on the world map, and find out what keeps killing you.
+Each time you die, DeathHistory saves what killed you, the hits that did it, where it happened, your
+talent build and how you came back. Every death on every character goes into one journal, so you can
+look back over all of them and find out what keeps killing you.
 
 Everything stays in the game's own addon files on your computer. It needs no account, website or
 companion app.
 
 [Download the latest release](https://github.com/xenulive/wow-death-history/releases) or get it
 [on CurseForge](https://www.curseforge.com/wow/addons/deathhistory) or
-[on Wago](https://addons.wago.io/addons/wow-death-history), read
+[on Wago](https://addons.wago.io/addons/wow-death-history) or
+[on WoWInterface](https://www.wowinterface.com/downloads/info27369-DeathHistory.html), read
 [the guide](https://github.com/xenulive/wow-death-history/wiki), visit
 [the website](https://deathhistory.xenu.live), or
 [report a problem](https://github.com/xenulive/wow-death-history/issues).
 
+![The death journal, with the newest death open and the hits that killed you](screenshots/01-death-journal.png)
+
 ## What it does
 
-- A journal listing every saved death, newest first. Tabs across the top count each kind of death, a
-  Character menu and a search box narrow the list, and each column sorts. Each character's name draws in
-  its class color, and so does a player who killed you. On Forever a character shows its first name and
-  surname.
-- The selected death in full: its killer, where it happened, your level and class, your talent build's
-  loadout, your group, your gear's durability, the time, and how you came back.
-- The game's Death Recap kept with each death: a card beside the death's details with the total damage,
-  how long it took and how many enemies, then a row per hit, newest first, the killing blow at the top in
-  red. Point at it to see every hit.
-- Drag the corner to resize the journal: a taller window lists more deaths, a wider one gives killers
-  and zones more room, and the size is kept for next time.
-- The arrow keys, Home, End, Page Up and Page Down move through the list. Enter types the killer of the
-  selected death, or lists the deaths of the selected instance or boss.
-- An Instances tab counting your dungeon and raid deaths by instance and boss.
-- A Stats tab with three pages. Overview opens on your deaths, time dead, longest time alive, deadliest
-  hour and durability lost, then the levels, zones and killers you die to most and how you came back.
-  Causes shows what kind of thing killed you, whether you were alone or grouped, how you were moving,
-  how many enemies hit you, your time played per death and your deaths by talent build. Charts shows
-  your deaths by week, by character and by type.
-- An About tab with your records, such as your top killer and your deadliest zone.
-- A Settings tab with every setting, the share of the saved file's room your deaths use, and your
-  backups.
+- Every death goes into one journal, newest first, with its killer, zone, level and type. Narrow it by
+  kind of death, by character or by search, and open any death to see where it happened, your build,
+  your group, your gear's durability and how you came back.
+- The game's Death Recap is kept with each death: the hits that killed you, newest first, the total
+  damage, how long it took and how many enemies were on you.
+- Your dungeon and raid deaths counted by instance and by boss.
+- The **Stats** tab answers what kills you most, where, at what level and at what hour, how long you
+  stay dead, how you come back, and whether you die more alone or grouped, with charts of your deaths
+  by week, by character and by type.
+- Every death on the world map, as a point or as a heatmap of where you die most.
+- When you come back to life, a short message names what killed you and how many times it has. The
+  tooltip of a creature or player that has killed you says how often and when last, and its right-click
+  menu lists those deaths.
 - Type the killer of a death the game didn't name.
-- Each saved death on the world map as a point, or as a heatmap of where you die most.
-- A short message each time you come back to life naming what killed you and how many times it has, and
-  a chat line when a death sets a new best or reaches a milestone. A sound can play for each.
-- How many times a creature or player has killed you, on its tooltip, and an entry on its right-click
-  menu that lists those deaths.
-- Chat lines that link a death to the journal, and a killer or zone to a search of your deaths.
+- Every death is kept, with no limit. A line at login warns you as your deaths fill the saved file, and
+  a copy in each character's own file, written when you log out, brings them back if the game ever loses
+  the main one.
 - A minimap button, an entry in the addon menu beside the minimap, a key you can bind, and a feed of
   today's deaths for an addon that shows a data bar.
-- Every death is kept. A line at login warns you as your deaths fill the saved file, and past nine tenths
-  of its room the Settings tab offers to remove your oldest deaths, keeping a copy that brings them back.
-- A copy of every saved death in each character's own file, written when you log out, which brings the
-  deaths back if the game ever loses the main file.
-- Turn recording off on one character, choose the chat window DeathHistory prints in, scale the journal,
-  draw its text larger, and pick a 12-hour or 24-hour clock.
+
+<p align="center">
+  <img src="screenshots/02-stats-overview.png" alt="The Stats tab's Overview page" width="720">
+</p>
+
+<p align="center">
+  <img src="screenshots/03-world-map.png" alt="Deaths on the world map, each point tinted by its kind of death" width="720">
+</p>
 
 ## Install
 
@@ -73,10 +66,12 @@ list, under the **Combat** heading. If it isn't, look for `DeathHistory.toc` one
 Every release is also on CurseForge and on Wago as the same zip, on the
 [CurseForge page](https://www.curseforge.com/wow/addons/deathhistory) and the
 [Wago page](https://addons.wago.io/addons/wow-death-history): install it from either with its app to keep
-it up to date. A release candidate shows on CurseForge and Wago as a beta.
+it up to date. A release candidate shows on CurseForge and Wago as a beta. Every final release is also on
+the [WoWInterface page](https://www.wowinterface.com/downloads/info27369-DeathHistory.html), and a release
+candidate is not, since WoWInterface has no beta channel.
 
-Built for the WoW: Forever client first. The zip declares Forever 1.60.1 and Retail 12.1.7, so Retail
-loads it too. Releases marked **Pre-release** are release candidates.
+Built for the WoW: Forever client first, and Retail loads the same zip. Releases marked
+**Pre-release** are release candidates.
 
 **Updating:** exit the game, delete the old `DeathHistory` folder, and unzip the new one in its place.
 Your deaths aren't stored in that folder, so they're kept.
@@ -105,19 +100,31 @@ The commands you'll use most:
 The full list is in the guide's [Commands](https://github.com/xenulive/wow-death-history/wiki/Home#commands)
 section.
 
+## Documentation
+
+[The guide](https://github.com/xenulive/wow-death-history/wiki) covers every view and setting:
+
+- [The death journal](https://github.com/xenulive/wow-death-history/wiki/Home#the-death-journal), and
+  [typing a killer](https://github.com/xenulive/wow-death-history/wiki/Home#typing-a-killer)
+- [The message when you come back](https://github.com/xenulive/wow-death-history/wiki/Home#the-toast)
+- [Tooltips](https://github.com/xenulive/wow-death-history/wiki/Home#tooltips) and
+  [the right-click menu](https://github.com/xenulive/wow-death-history/wiki/Home#the-right-click-menu)
+- [The login line](https://github.com/xenulive/wow-death-history/wiki/Home#the-login-line)
+- [Links in chat](https://github.com/xenulive/wow-death-history/wiki/Home#links-in-chat)
+- [Settings](https://github.com/xenulive/wow-death-history/wiki/Home#settings)
+- [The world map](https://github.com/xenulive/wow-death-history/wiki/Home#the-world-map)
+- [The minimap button](https://github.com/xenulive/wow-death-history/wiki/Home#the-minimap-button) and
+  [the data bar feed](https://github.com/xenulive/wow-death-history/wiki/Home#in-a-dock)
+- [Commands](https://github.com/xenulive/wow-death-history/wiki/Home#commands)
+
 ## Limits
 
-The game decides what an addon can read at a death, so some deaths are saved with less:
-
-- The Death Recap keeps up to ten hits. A death with more saves the ten newest and how many there were.
-- Your health just before you died and your buffs and debuffs aren't saved, since the game doesn't let
-  addons read them at a death.
-- Where the Death Recap holds nothing from this death, the killer is your target at the time, shown as
-  "probably", or no killer at all. You can type the killer of a death like that.
-- A player who killed you draws in their class color only where the game gave the addon their class.
-- A second death within two seconds of the first, such as one right after a soulstone, isn't saved.
-- The count of enemies near you comes from the enemy nameplates shown, so it reads zero with enemy
-  nameplates turned off.
+Blizzard decides what an addon can read at a death. Your health just before you died and your buffs and
+debuffs aren't saved, since addons can't read them then. The Death Recap keeps up to ten hits; a death
+with more saves the ten newest and how many there were. Where the recap holds nothing from this death,
+the killer is your target at the time, shown as "probably", or none at all, and you can type it. A
+second death within two seconds of the first, such as one right after a soulstone, isn't saved. The
+count of enemies near you comes from the enemy nameplates shown, so it reads zero with them turned off.
 
 ## Your data
 
@@ -127,8 +134,6 @@ Your deaths live in the game's `WTF` folder, not in the addon:
   shared by all characters on the account.
 - `WTF\Account\ACCOUNT\REALM\CHARACTER\SavedVariables\DeathHistory.lua` holds that character's copy of
   your deaths and a short debug log.
-
-`ACCOUNT`, `REALM` and `CHARACTER` stand for your own account, realm and character folders.
 
 Nothing is sent anywhere. A saved death can name the players you were grouped with and a player who
 killed you, so keep the files private.
@@ -150,4 +155,4 @@ The bundled Barlow Semi Condensed and IBM Plex Mono fonts are under the
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This addon is not affiliated with or
 endorsed by Blizzard.
 
-<!-- reviewed at 0.39.2 -->
+<!-- reviewed at 0.39.3 -->
