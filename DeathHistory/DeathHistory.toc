@@ -1,7 +1,7 @@
 ## Interface: 16001, 120107
 ## Title: DeathHistory
 ## Notes: Records every death on every character. Type /deathhistory or /dh to open the journal.
-## Version: 0.40.4-rc.1
+## Version: 0.40.4
 ## Author: Xenu-Sentinels
 ## X-License: MIT
 ## X-Website: https://deathhistory.xenu.live
@@ -14,7 +14,7 @@
 ## IconTexture: Interface\AddOns\DeathHistory\Media\Icon.tga
 ## Category: Combat
 
-# DeathHistory 0.40.4-rc.1
+# DeathHistory 0.40.4
 # Author:  Xenu-Sentinels
 # Project: wow-death-history
 #          https://github.com/xenulive/wow-death-history
