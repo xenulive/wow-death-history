@@ -1,4 +1,4 @@
--- DeathHistory 0.39.3
+-- DeathHistory 0.40.4-rc.1
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -90,6 +90,10 @@ end
 
 function A.clockShort(at)
 	return written(at,"%b %d, %H:%M","%b %d, %I:%M %p")
+end
+
+function A.clockDay(at)
+	return written(at,"%b %d","%b %d")
 end
 
 function A.clockStamp(at)

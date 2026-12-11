@@ -1,4 +1,4 @@
--- DeathHistory 0.39.3
+-- DeathHistory 0.40.4-rc.1
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -28,8 +28,10 @@ local STRIP_FITS={
 	{pad=STRIP_PAD,count="numberSmall",swatch=true},
 	{pad=4,count="numberSmall",swatch=true},
 	{pad=4,count="numberNote",swatch=true},
-	{pad=4,count="numberNote",swatch=false},
+	{pad=4,count="numberNote",swatch=true,short=true},
+	{pad=4,count="numberNote",swatch=false,short=true},
 }
+local STRIP_GAP=10
 local LIST_TOP,ROWS_TOP=-80,-98
 local LIST_GAP=10
 local DETAIL_RISE=194
@@ -118,7 +120,7 @@ local TYPE_ORDER={"worldpve","worldpvp","environment","dungeon","raid","battlegr
 
 local view={
 	tab=DEATHS,type=ALL,char=ALL,search="",sort="when",descending=true,offset=0,
-	all={},entries={},lines={},stats={},statRecords={},statsPage=OVERVIEW,rows=MIN_ROWS,
+	all={},entries={},stats={},statRecords={},statsPage=OVERVIEW,rows=MIN_ROWS,
 }
 
 local journal
@@ -232,68 +234,6 @@ local function count(n,noun)
 	return("%d %s%s"):format(n,noun,n==1 and""or"s")
 end
 
-local function tally(group,name,id)
-	group.count=group.count+1
-	if name and(group.nameId==nil or id>group.nameId)then
-		group.name,group.nameId=name,id
-	end
-end
-
-local function byCount(a,b)
-	if(a.key==TRASH)~=(b.key==TRASH)then
-		return b.key==TRASH
-	end
-	if a.count~=b.count then
-		return a.count>b.count
-	end
-	if a.label~=b.label then
-		return a.label<b.label
-	end
-	return a.key<b.key
-end
-
-local function instanceLines(entries)
-	local groups,list={},{}
-	for _,e in ipairs(entries)do
-		if e.inst then
-			local g=groups[e.inst]
-			if not g then
-				g={key=e.inst,count=0,bosses={},list={}}
-				groups[e.inst]=g
-				list[#list+1]=g
-			end
-			tally(g,e.instName,e.id)
-			local b=g.bosses[e.boss]
-			if not b then
-				b={key=e.boss,count=0,id=e.bossId}
-				g.bosses[e.boss]=b
-				g.list[#g.list+1]=b
-			end
-			tally(b,e.bossName,e.id)
-		end
-	end
-	for _,g in ipairs(list)do
-		g.label=g.name or("Instance "..g.key:sub(4))
-		for _,b in ipairs(g.list)do
-			if b.key==TRASH then
-				b.label="Trash"
-			else
-				b.label=b.name or("Boss "..tostring(b.id))
-			end
-		end
-		table.sort(g.list,byCount)
-	end
-	table.sort(list,byCount)
-	local lines={}
-	for _,g in ipairs(list)do
-		lines[#lines+1]={kind="instance",key=g.key,label=g.label,count=g.count,inst=g.key,instLabel=g.label}
-		for _,b in ipairs(g.list)do
-			lines[#lines+1]={kind="boss",key=b.key,label=b.label,count=b.count,inst=g.key,instLabel=g.label}
-		end
-	end
-	return lines,#list
-end
-
 function A.journalSortLine(key,down)
 	for _,col in ipairs(COLUMNS)do
 		if col.key==key then
@@ -325,24 +265,15 @@ end
 
 local function paintListBox()
 	local box=journal.listBox
-	local list=(view.tab==DEATHS and not view.fresh)or view.tab==INSTANCES
-	if list then
+	if view.tab==DEATHS and not view.fresh then
 		box:Show()
 	else
 		box:Hide()
 	end
-	local top=view.tab==INSTANCES and LIST_TOP or ROWS_TOP
-	if journal.rowsTop~=top then
-		journal.rowsTop=top
-		for i,row in ipairs(journal.rows)do
-			row:ClearAllPoints()
-			row:SetPoint("TOPLEFT",journal,"TOPLEFT",LIST_X,top-(i-1)*rowHeight())
-		end
-	end
 end
 
 local function layTypeTabs(counts,total,fit)
-	local x=0
+	local x,gap=0,math.max(0,STRIP_GAP-fit.pad)
 	for _,tab in ipairs(journal.typeTabs)do
 		local key=tab.typeKey
 		local n=key==ALL and total or counts[key]or 0
@@ -356,7 +287,9 @@ local function layTypeTabs(counts,total,fit)
 			end
 			local lead=(key~=ALL and fit.swatch)and SWATCH_ROOM or 0
 			A.tabRoom(tab,lead,COUNT_GAP+math.ceil(tab.count:GetStringWidth()or 0),fit.pad)
-			A.setTab(tab,key==ALL and"All"or A.TYPE_LABELS[key],chosen)
+			tab.shortLabel=key~=ALL and fit.short and A.TYPE_SHORT[key]~=A.TYPE_LABELS[key]or nil
+			A.setTab(tab,key==ALL and"All"or(fit.short and A.TYPE_SHORT or A.TYPE_LABELS)[key],chosen)
+			x=x>0 and x+gap or x
 			tab:ClearAllPoints()
 			tab:SetPoint("TOPLEFT",journal.typeStrip,"TOPLEFT",x,0)
 			x=x+tab:GetWidth()
@@ -418,8 +351,6 @@ local function paintEntry(row,entry)
 			end
 		end
 	end
-	row.group:SetText("")
-	row.count:SetText("")
 	if entry.rec==view.selected then
 		row.mark:Show()
 	else
@@ -427,38 +358,13 @@ local function paintEntry(row,entry)
 	end
 end
 
-local function paintLine(row,line)
-	for c=1,#COLUMNS do
-		row.cells[c]:SetText("")
-	end
-	if line.kind=="instance"then
-		row.group:SetText(line.label)
-		row.count:SetText(count(line.count,"death"))
-	else
-		row.group:SetText("    "..line.label)
-		row.count:SetText(tostring(line.count))
-	end
-	if type(A.journalLineHeld)=="function"and A.journalLineHeld(line)then
-		row.mark:Show()
-	else
-		row.mark:Hide()
-	end
-end
-
 local function paintRows()
-	local instances=view.tab==INSTANCES
-	local list=(view.tab==STATS or PAGES[view.tab]or view.fresh)and NO_ROWS
-		or instances and view.lines or view.entries
+	local list=view.tab==DEATHS and not view.fresh and view.entries or NO_ROWS
 	for i,row in ipairs(journal.rows)do
 		local item=i<=view.rows and list[view.offset+i]or nil
-		row.entry=not instances and item or nil
-		row.line=instances and item or nil
+		row.entry=item
 		if item then
-			if instances then
-				paintLine(row,item)
-			else
-				paintEntry(row,item)
-			end
+			paintEntry(row,item)
 			row:Show()
 		else
 			row:Hide()
@@ -626,7 +532,7 @@ end
 local lastRecapBlock
 
 local function paintDetail()
-	local pane=(view.tab==DEATHS and not view.fresh)or view.tab==INSTANCES
+	local pane=view.tab==DEATHS and not view.fresh
 	shown(journal.detailArea,pane)
 	shown(journal.head,pane)
 	for _,line in ipairs(journal.detail)do
@@ -894,10 +800,7 @@ local function inside(entry)
 end
 
 local function listLength()
-	if view.tab==STATS or PAGES[view.tab]then
-		return 0
-	end
-	return view.tab==INSTANCES and#view.lines or#view.entries
+	return view.tab==DEATHS and#view.entries or 0
 end
 
 local function paintControls()
@@ -1098,7 +1001,7 @@ local function refresh()
 		paintTypeStrip(typeCounts(anyType))
 	end
 	if PAGES[view.tab]then
-		view.entries,view.lines={},{}
+		view.entries={}
 	elseif view.tab==STATS then
 		local records={}
 		for i,entry in ipairs(passed)do
@@ -1108,14 +1011,11 @@ local function refresh()
 		view.stats,view.statRecords,view.statFold=A.statsLines(stats),records,stats
 		journal.footer:SetText(count(stats.count,"death").." counted")
 	elseif view.tab==INSTANCES then
-		local lines,instances=instanceLines(passed)
-		local deaths=0
-		for _,line in ipairs(lines)do
-			if line.kind=="instance"then
-				deaths=deaths+line.count
-			end
+		local ok,deaths,instances=pcall(A.paintInstancesTab,journal,passed)
+		if not ok then
+			A.drop("paint:instances",deaths)
 		end
-		view.lines=lines
+		deaths,instances=ok and deaths or 0,ok and instances or 0
 		journal.footer:SetText(count(deaths,"death").." in "..count(instances,"instance"))
 	else
 		local entries={}
@@ -1132,6 +1032,9 @@ local function refresh()
 	end
 	view.fresh=view.tab==DEATHS and not(db and type(db.deaths)=="table"and#db.deaths>0)
 	view.offset=math.max(0,math.min(view.offset,listLength()-view.rows))
+	if view.tab~=INSTANCES then
+		A.hideInstancesTab()
+	end
 	PanelTemplates_SetTab(journal,TAB_INDEX[view.tab])
 	paintControls()
 	paintHeaders()
@@ -1217,11 +1120,19 @@ local function onHeader(button)
 	refresh()
 end
 
-local function openLine(line)
-	local boss=line.kind=="boss"and line.key or nil
-	view.narrow={inst=line.inst,boss=boss,label=boss and(line.instLabel..", "..line.label)or line.instLabel}
-	view.tab,view.offset=DEATHS,0
+local revealIndex
+
+local function openDeaths(narrow,rec)
+	view.narrow=narrow
+	view.tab,view.offset,view.editing=DEATHS,0,nil
+	view.selected=rec or view.selected
 	refresh()
+	for i,entry in ipairs(view.entries)do
+		if entry.rec==view.selected then
+			revealIndex(i)
+			break
+		end
+	end
 end
 
 local function selectEntry(entry)
@@ -1231,9 +1142,7 @@ local function selectEntry(entry)
 end
 
 local function onRow(row)
-	if row.line then
-		openLine(row.line)
-	elseif row.entry then
+	if row.entry then
 		selectEntry(row.entry)
 	end
 end
@@ -1362,7 +1271,7 @@ end
 local function buildRow(f,i)
 	local row=CreateFrame("Button",nil,f)
 	row:SetHeight(rowHeight())
-	row:SetPoint("TOPLEFT",f,"TOPLEFT",LIST_X,(f.rowsTop or ROWS_TOP)-(i-1)*rowHeight())
+	row:SetPoint("TOPLEFT",f,"TOPLEFT",LIST_X,ROWS_TOP-(i-1)*rowHeight())
 	row.mark=row:CreateTexture(nil,"BACKGROUND")
 	row.mark:SetAllPoints(row)
 	tint(row.mark,"selection")
@@ -1371,9 +1280,6 @@ local function buildRow(f,i)
 	for c,col in ipairs(COLUMNS)do
 		row.cells[c]=text(row,col.figure and"numberSmall"or"body","LEFT",LABEL_PAD,0,col.width-4)
 	end
-	row.group=text(row,"body","LEFT",LABEL_PAD,0,LIST_BASE-120)
-	row.count=text(row,"numberSmall","RIGHT",-LABEL_PAD,0,100)
-	row.count:SetJustifyH("RIGHT")
 	row:SetScript("OnClick",onRow)
 	row:Hide()
 	f.rows[i]=row
@@ -1472,16 +1378,17 @@ local function layout(f)
 	for i,row in ipairs(f.rows)do
 		row:SetWidth(listW)
 		row:SetHeight(rh)
-		placeAt(f,row,"TOPLEFT",LIST_X,(f.rowsTop or ROWS_TOP)-(i-1)*rh)
+		placeAt(f,row,"TOPLEFT",LIST_X,ROWS_TOP-(i-1)*rh)
 		local cx=LABEL_PAD
 		for c,cell in ipairs(row.cells)do
 			placeAt(row,cell,"LEFT",cx,0)
 			cell:SetWidth(widths[c]-4)
 			cx=cx+widths[c]
 		end
-		row.group:SetWidth(listW-120)
 	end
 	f.listBox:SetSize(listW+2,LIST_TOP-ROWS_TOP+view.rows*rowHeight()+2)
+	f.instX,f.instTop,f.instW,f.instH=LIST_X,LIST_TOP,listW,height+LIST_TOP-26-FOOT_BAND
+	f.whenW=whenW
 	f.typeStrip:SetWidth(width-28)
 
 	local top=DETAIL_RISE-height
@@ -1571,6 +1478,22 @@ local function buildBand(page,key)
 	return band
 end
 
+local function onTypeTabEnter(tab)
+	if tab.shortLabel and type(GameTooltip)=="table"then
+		GameTooltip:SetOwner(tab,"ANCHOR_BOTTOM")
+		GameTooltip:SetText(A.TYPE_LABELS[tab.typeKey],1,1,1)
+		GameTooltip:Show()
+		tab.tipShown=true
+	end
+end
+
+local function onTypeTabLeave(tab)
+	if tab.tipShown and type(GameTooltip)=="table"then
+		GameTooltip:Hide()
+	end
+	tab.tipShown=nil
+end
+
 local function buildTypeTab(strip,key)
 	local tab=A.tab(strip,nil,onTypeTab,0,STRIP_PAD)
 	tab.typeKey=key
@@ -1580,6 +1503,8 @@ local function buildTypeTab(strip,key)
 		tab.swatch:SetSize(SWATCH_SIDE,SWATCH_SIDE)
 		tab.swatch:SetPoint("RIGHT",tab.controlLabel,"LEFT",-SWATCH_GAP,0)
 		tab.swatch:SetColorTexture(A.typeColor(key))
+		tab:HookScript("OnEnter",onTypeTabEnter)
+		tab:HookScript("OnLeave",onTypeTabLeave)
 	end
 	tab.count=A.text(tab,"numberSmall","OVERLAY")
 	tab.count:SetPoint("LEFT",tab.controlLabel,"RIGHT",COUNT_GAP,0)
@@ -1856,7 +1781,7 @@ local function clearFilters(f)
 	f.search:SetText("")
 end
 
-local function revealIndex(i)
+revealIndex=function(i)
 	if i<=view.offset then
 		view.offset=i-1
 	elseif i>view.offset+view.rows then
@@ -1885,11 +1810,20 @@ A.journalKeysApi={
 	end,
 	select=selectEntry,
 	reveal=revealIndex,
-	openLine=openLine,
 	typeKiller=onTypeKiller,
 	canTypeKiller=function()
 		return journal~=nil and journal.typeKiller:IsShown()
 	end,
+}
+
+A.journalInstancesApi={
+	view=view,
+	openDeaths=openDeaths,
+	rowHeight=rowHeight,
+	whenWidth=function()
+		return journal and journal.whenW or COLUMNS[1].width
+	end,
+	recapTip={show=showRecapTip,hide=hideRecapTip,refresh=refreshRecapTip},
 }
 
 function A.openJournal(rec,tab,search)
@@ -1913,6 +1847,7 @@ function A.openJournal(rec,tab,search)
 	end
 	if tab then
 		clearFilters(f)
+		view.instPick,view.instBoss,view.instSel,view.instScroll,view.instRowOff=nil,nil,nil,0,0
 		if search then
 			view.search=search
 			f.search:SetText(search)

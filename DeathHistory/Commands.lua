@@ -1,4 +1,4 @@
--- DeathHistory 0.39.3
+-- DeathHistory 0.40.4-rc.1
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -319,6 +319,7 @@ local function grouped(n)
 	until s==""
 	return out
 end
+A.grouped=grouped
 
 local function hitName(e)
 	if e.event=="SWING_DAMAGE"then

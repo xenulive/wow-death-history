@@ -1,4 +1,4 @@
--- DeathHistory 0.39.3
+-- DeathHistory 0.40.4-rc.1
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -33,9 +33,9 @@ local NAMES={
 }
 
 local CHARS={
-	{guid="Player-4001-00000E01",class="WARLOCK",race="Human",level=22,author=true},
-	{guid="Player-4001-00000E02",class="MAGE",race="Dwarf",level=31},
-	{guid="Player-4001-00000E03",class="PRIEST",race="NightElf",level=38},
+	{guid="Player-4001-00000E01",class="WARLOCK",race="Human",surname="Thornwick",level=22,author=true},
+	{guid="Player-4001-00000E02",class="MAGE",race="Dwarf",surname="Ashgrove",level=31},
+	{guid="Player-4001-00000E03",class="PRIEST",race="NightElf",surname="Duskmere",level=38},
 }
 
 local ZONES={
@@ -253,8 +253,12 @@ function A.fixtureDeaths()
 	for i,c in ipairs(CHARS)do
 		level[i],played[i]=c.level,3600*(20+i*15)
 		local own=c.author and authorName~=nil
+		local surname=c.surname
+		if own then
+			surname=authorSurname
+		end
 		chars[c.guid]={name=own and authorName or NAMES[i],class=own and authorClass or c.class,race=c.race,
-			surname=own and authorSurname or nil,playedFirst=played[i]}
+			surname=surname,playedFirst=played[i]}
 	end
 	for i,kind in ipairs(PLAN)do
 		local ci=roll(#CHARS)

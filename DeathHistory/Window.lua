@@ -1,4 +1,4 @@
--- DeathHistory 0.39.3
+-- DeathHistory 0.40.4-rc.1
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -8,6 +8,7 @@ local _,A=...
 local USAGE={
 	"/dh window journal <deaths||instances||stats||causes||charts||about||settings>  opens the journal on that tab with the newest death selected, causes and charts the Stats tab at that page",
 	"/dh window journal settings foot  opens the Settings tab with its settings column scrolled to its foot",
+	"/dh window journal instances boss  opens the Instances tab on its first card, narrowed to its first boss line",
 	"/dh window look scale <70-150>||large <on||off>||clock <game||24||12>  sets the journal's scale, Large text or clock in the sandbox's copy, refused outside the sandbox",
 	"/dh window toast  shows the toast for the newest death",
 	"/dh window tooltip  raises the sample tooltip for the newest death's killer at the screen's center",
@@ -226,7 +227,16 @@ local function pressKey(arg)
 		return
 	end
 	handler(frame,key)
-	A.say(("window key: %s pressed, death #%s selected"):format(key,tostring(A.journalSelectedId()or"none")))
+	local inst,boss,id=nil,nil,nil
+	if A.journalTab()=="instances"then
+		inst,boss,id=A.instancesPicked()
+	end
+	if inst then
+		A.say(("window key: %s pressed, %s%s picked, death #%s selected"):format(key,inst,
+			boss and(", "..boss)or"",tostring(id or"none")))
+	else
+		A.say(("window key: %s pressed, death #%s selected"):format(key,tostring(A.journalSelectedId()or"none")))
+	end
 end
 
 local hovered
@@ -392,6 +402,16 @@ function A.windowWord(rest)
 			A.say(("window journal: settings scrolled %d of %d"):format(offset or 0,range or 0))
 		else
 			usage("window journal: the journal could not be built")
+		end
+	elseif word=="journal"and arg=="instances boss"then
+		local inst,boss
+		if A.openJournal(nil,"instances")then
+			inst,boss=A.instancesNarrowFirst()
+		end
+		if boss then
+			A.say(("window journal: instances narrowed to %s, %s"):format(inst,boss))
+		else
+			A.say("window journal: no instance to narrow, or the journal could not be built")
 		end
 	elseif word=="look"then
 		setLook(arg)
