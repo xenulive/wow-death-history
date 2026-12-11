@@ -1,4 +1,4 @@
--- DeathHistory 0.39.3
+-- DeathHistory 0.40.4-rc.1
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -154,5 +154,16 @@ A.TYPE_LABELS={
 	raid="raid",
 	worldpvp="world PvP",
 	worldpve="open-world PvE",
+	unknown="unknown",
+}
+
+A.TYPE_SHORT={
+	battleground="BG",
+	arena="arena",
+	environment="env",
+	dungeon="dungeon",
+	raid="raid",
+	worldpvp="PvP",
+	worldpve="PvE",
 	unknown="unknown",
 }

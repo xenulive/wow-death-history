@@ -1,28 +1,17 @@
--- DeathHistory 0.39.3
+-- DeathHistory 0.40.4-rc.1
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
 -- License: MIT, see LICENSE
 local _,A=...
 
-local keys={held=nil,combat=false,enabled=false,propagating=nil,frame=nil,restoreQueued=false}
+local keys={combat=false,enabled=false,propagating=nil,frame=nil,restoreQueued=false}
 
 local HANDLED={
 	UP="move",DOWN="move",HOME="move",END="move",
 	PAGEUP="page",PAGEDOWN="page",
 	ENTER="open",
 }
-
-function A.journalLineKey(line)
-	if line.kind=="instance"then
-		return"instance:"..tostring(line.inst)
-	end
-	return"boss:"..tostring(line.inst)..":"..tostring(line.key)
-end
-
-function A.journalLineHeld(line)
-	return keys.held~=nil and A.journalLineKey(line)==keys.held
-end
 
 local function inCombat()
 	return keys.combat or(type(InCombatLockdown)=="function"and InCombatLockdown()==true)
@@ -33,31 +22,22 @@ local function walkOf(api)
 	if view.tab=="deaths"and not view.fresh then
 		return view.entries,"deaths"
 	elseif view.tab=="instances"then
-		return view.lines,"instances"
+		return A.instancesScope(),"instances"
 	end
 	return nil
 end
 
 local function placeOf(api,walk,tab)
-	if tab=="deaths"then
-		local rec=api.view.selected
-		if type(rec)~="table"then
-			return nil
-		end
-		for i=1,#walk do
-			local e=walk[i]
-			if e.rec==rec or(type(rec.id)=="number"and e.id==rec.id)then
-				return i
-			end
-		end
+	local rec=tab=="deaths"and api.view.selected or api.view.instSel
+	if type(rec)~="table"then
 		return nil
 	end
 	for i=1,#walk do
-		if A.journalLineKey(walk[i])==keys.held then
+		local e=walk[i]
+		if e.rec==rec or(type(rec.id)=="number"and e.id==rec.id)then
 			return i
 		end
 	end
-	keys.held=nil
 	return nil
 end
 
@@ -97,6 +77,10 @@ local function sync(frame,active,reason)
 end
 
 local function move(api,walk,tab,key,at)
+	if tab=="instances"and(key=="PAGEUP"or key=="PAGEDOWN")then
+		A.instancesCard(key=="PAGEUP"and-1 or 1)
+		return
+	end
 	local from,page=at or 0,api.rows()
 	local target
 	if key=="DOWN"then
@@ -118,10 +102,10 @@ local function move(api,walk,tab,key,at)
 	end
 	if tab=="deaths"then
 		api.select(walk[target])
+		api.reveal(target)
 	else
-		keys.held=A.journalLineKey(walk[target])
+		A.instancesSelect(walk[target])
 	end
-	api.reveal(target)
 end
 
 local function press(frame,key)
@@ -148,7 +132,7 @@ local function press(frame,key)
 	elseif tab=="deaths"then
 		api.typeKiller()
 	else
-		api.openLine(walk[at])
+		A.instancesOpen()
 	end
 end
 
@@ -175,10 +159,7 @@ function A.paintJournalKeys(frame)
 		frame.keysWired=true
 		frame:SetScript("OnKeyDown",onKeyDown)
 	end
-	local walk,tab=walkOf(api)
-	if tab=="instances"then
-		placeOf(api,walk,tab)
-	end
+	local walk=walkOf(api)
 	if walk==nil then
 		sync(frame,false,"tab")
 	elseif api.view.editing~=nil then

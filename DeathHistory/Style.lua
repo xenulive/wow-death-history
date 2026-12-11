@@ -1,4 +1,4 @@
--- DeathHistory 0.39.3
+-- DeathHistory 0.40.4-rc.1
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -51,6 +51,9 @@ local PALETTE={
 	recapCardGround={0,0,0,0.38},
 	recapCardEdge={1,1,1,0.12},
 	recapKillWash={1,0.353,0.353,0.12},
+	cardPickGround={1,0.82,0,0.10},
+	cardPickEdge={1,0.82,0,0.65},
+	hitBar={0.902,0.910,0.925,0.55},
 
 	chartBar={1,0.82,0,1},
 	chartBarPast={1,0.82,0,0.45},
@@ -174,6 +177,7 @@ local ROLES={
 	title={file="BarlowSemiCondensed-SemiBold.ttf",scale="section",fallback="GameFontHighlight",color="text"},
 	heading={file="BarlowSemiCondensed-SemiBold.ttf",scale="section",fallback="GameFontNormal",color="label"},
 	headingLarge={file="BarlowSemiCondensed-SemiBold.ttf",scale="large",fallback="GameFontNormalLarge",color="label"},
+	headingItalic={file="BarlowSemiCondensed-Italic.ttf",scale="large",fallback="GameFontNormalLarge",color="label"},
 	label={file="BarlowSemiCondensed-SemiBold.ttf",scale="small",fallback="GameFontNormalSmall",color="label"},
 	body={file="BarlowSemiCondensed-Regular.ttf",scale="body",fallback="GameFontHighlightSmall",color="text"},
 	bodyItalic={file="BarlowSemiCondensed-Italic.ttf",scale="body",fallback="GameFontHighlightSmall",color="text"},

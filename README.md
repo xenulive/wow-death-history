@@ -28,7 +28,8 @@ companion app.
   your group, your gear's durability and how you came back.
 - The game's Death Recap is kept with each death: the hits that killed you, newest first, the total
   damage, how long it took and how many enemies were on you.
-- Your dungeon and raid deaths counted by instance and by boss.
+- The **Instances** tab gives each dungeon and raid you died in a card. Pick one to see its bosses, when
+  you died there, each death and its recap; click a boss to narrow it to that boss.
 - The **Stats** tab answers what kills you most, where, at what level and at what hour, how long you
   stay dead, how you come back, and whether you die more alone or grouped, with charts of your deaths
   by week, by character and by type.
@@ -155,4 +156,4 @@ The bundled Barlow Semi Condensed and IBM Plex Mono fonts are under the
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This addon is not affiliated with or
 endorsed by Blizzard.
 
-<!-- reviewed at 0.39.3 -->
+<!-- reviewed at 0.40.4 -->
