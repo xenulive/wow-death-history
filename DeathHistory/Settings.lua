@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -9,6 +9,7 @@ local DEFAULTS={
 	toast=true,toastSeconds=8,mapPoints=true,mapHeatmap=false,tooltip=true,loginLine=true,
 	bestsLine=true,unitMenu=true,soundBest=false,soundSaved=false,
 	rememberTab=true,rememberFilters=true,windowScale=100,largeText=false,
+	mapMarker="dot",mapMarkerColor="type",toastRightClick="open",
 }
 
 local SECONDS_MIN,SECONDS_MAX=3,30
@@ -19,6 +20,15 @@ local function valid(key,v)
 	end
 	if key=="windowScale"then
 		return type(v)=="number"and v==v and v~=math.huge and v~=-math.huge
+	end
+	if key=="mapMarker"then
+		return A.isMapMarker(v)
+	end
+	if key=="mapMarkerColor"then
+		return A.isMapMarkerColor(v)
+	end
+	if key=="toastRightClick"then
+		return v=="open"or v=="dismiss"
 	end
 	return type(v)=="boolean"
 end
@@ -83,7 +93,7 @@ function A.changeSetting(key,value)
 		value=A.scaleStep(value)or DEFAULTS.windowScale
 	end
 	local saved=A.setSetting(key,value)
-	if key=="mapPoints"or key=="mapHeatmap"then
+	if key=="mapPoints"or key=="mapHeatmap"or key=="mapMarker"or key=="mapMarkerColor"then
 		A.redrawMap()
 	elseif key=="windowScale"or key=="largeText"then
 		A.journalRelayout(key)
@@ -106,15 +116,41 @@ local SLIDERS={
 	end},
 }
 
+local TEXT={
+	toast={label="Toast on each return to life",
+		tip="Show the toast on each return to life, naming the killer."},
+	tooltip={label="Killer count on unit tooltips",tip="Show what killed you on the unit tooltip."},
+	bestsLine={label="Bests and milestones in chat",tip="Chat line after a best or a milestone the death set."},
+	soundBest={label="Sound on a best or milestone",tip="Sound when a death sets a best or a milestone."},
+}
+
+function A.toastRightClickChoices()
+	return{
+		{value="open",label="Opens the journal"},
+		{value="dismiss",label="Dismisses the toast"},
+	}
+end
+
+function A.settingText(key)
+	local text=TEXT[key]
+	if text then
+		return text.label,text.tip
+	end
+end
+
 local ROWS={
-	{key="toast",label="Show the toast on each return to life"},
+	{key="toast",label=TEXT.toast.label,tooltip=TEXT.toast.tip},
 	{key="toastSeconds",label="Seconds the toast stays",slider=true},
+	{key="toastRightClick",label="Right-click on the toast",
+		dropdown=function()return A.toastRightClickChoices()end},
 	{key="mapPoints",label="Points on the world map"},
 	{key="mapHeatmap",label="Heatmap on the world map"},
-	{key="tooltip",label="Show what killed you on the unit tooltip"},
+	{key="mapMarker",label="Marker",dropdown=function()return A.MAP_MARKERS end},
+	{key="mapMarkerColor",label="Marker color",dropdown=function()return A.MAP_MARKER_COLORS end},
+	{key="tooltip",label=TEXT.tooltip.label,tooltip=TEXT.tooltip.tip},
 	{key="unitMenu",label="Unit menu entry"},
 	{key="loginLine",label="Print a line at each login"},
-	{key="bestsLine",label="Chat line after a best or a milestone"},
+	{key="bestsLine",label=TEXT.bestsLine.label,tooltip=TEXT.bestsLine.tip},
 	{
 		key="chatWindow",
 		label="Messages print in",
@@ -123,7 +159,7 @@ local ROWS={
 		get=function()return A.chatWindowChoice()end,
 		set=function(value)A.setChatWindowChoice(value)end,
 	},
-	{key="soundBest",label="Sound when a death sets a best or a milestone"},
+	{key="soundBest",label=TEXT.soundBest.label,tooltip=TEXT.soundBest.tip},
 	{key="soundSaved",label="Sound when a death is recorded"},
 	{key="rememberTab",label="Remember the selected tab"},
 	{key="rememberFilters",label="Remember the search and filters"},
@@ -136,6 +172,29 @@ local ROWS={
 		dropdown=function()return A.clockChoices()end,
 		get=function()return A.clockSetting()end,
 		set=function(value)A.setClock(value)end,
+	},
+	{
+		key="theme",
+		label="Look",
+		default="blizzard",
+		dropdown=function()return A.themeChoices()end,
+		get=function()return A.theme()end,
+		set=function(value)A.chooseTheme(value,"panel")end,
+	},
+	{
+		key="denseRows",
+		label="Dense rows",
+		default=false,
+		get=function()return A.denseRows()end,
+		set=function(value)A.chooseDenseRows(value,"panel")end,
+	},
+	{
+		key="typePalette",
+		label="Death type colors",
+		default="standard",
+		dropdown=function()return A.typePaletteChoices()end,
+		get=function()return A.typePalette()end,
+		set=function(value)A.setTypePalette(value,"panel")end,
 	},
 	{
 		key="recorded",
@@ -232,7 +291,7 @@ local function register(cat,layout,row)
 	elseif row.dropdown then
 		settings("CreateDropdown",cat,setting,dropdownOptions(row))
 	else
-		settings("CreateCheckbox",cat,setting)
+		settings("CreateCheckbox",cat,setting,row.tooltip)
 	end
 end
 

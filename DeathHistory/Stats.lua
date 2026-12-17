@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -122,16 +122,22 @@ end
 
 function A.stats(records)
 	local n,levels,zones,killers,back,kinds=0,tally(),tally(),tally(),tally(),tally()
-	local hours,deadSeconds,deadCount,lost,lostCount={},0,0,0,0
+	local hours,deadSeconds,deadCount,lost,lostCount,undated={},0,0,0,0,0
 	local sick,sickRead=0,0
 	local grouped,groupRead={solo=0,party=0,raid=0},false
 	local movement,movementRead={foot=0,mounted=0,swimming=0,falling=0,flying=0},false
 	local movementDeaths=0
 	local attackers={one=0,two=0,more=0,before=0}
 	local chains,charDeaths={},{}
+	local todayStart,todayStop=A.todayWindow()
+	local today=0
 	for _,rec in ipairs(records)do
 		if type(rec)=="table"and rec.simulated~=true then
 			n=n+1
+			local at=A.num(rec.at)
+			if todayStart and at and at>=todayStart and at<todayStop then
+				today=today+1
+			end
 			local id=A.num(rec.id)or 0
 			local level=A.num(rec.level)
 			if level then
@@ -149,10 +155,11 @@ function A.stats(records)
 			if kind and KINDS[kind]then
 				add(kinds,kind,KINDS[kind],id)
 			end
-			local at=A.num(rec.at)
 			local h=hourOf(at)
 			if h then
 				hours[h]=(hours[h]or 0)+1
+			else
+				undated=undated+1
 			end
 			local after=type(rec.after)=="table"and rec.after or nil
 			local seconds=after and A.num(after.seconds)
@@ -221,8 +228,10 @@ function A.stats(records)
 		charCount=charCount+1
 	end
 	local s={count=n,chars=charCount,levels=cut(levels),zones=cut(zones),killers=cut(killers),
-		kinds=cut(kinds)}
+		kinds=cut(kinds),today=todayStart and today or nil}
+	s.hours,s.undated={},undated
 	for h=0,23 do
+		s.hours[h]=hours[h]or 0
 		if hours[h]and(s.hour==nil or hours[h]>s.hour.count)then
 			s.hour={hour=h,count=hours[h]}
 		end
@@ -307,30 +316,48 @@ function A.stats(records)
 		for i=1,math.min(TOP,#paces)do
 			rows[i]=paces[i]
 		end
-		s.pace={rows=rows,more=#paces-#rows}
+		s.pace={rows=rows,more=#paces-#rows,all=paces}
 	end
 
 	local order,_,before,unread,specCount=A.buildTally(records)
 	local buildNames=A.buildRowNames(order,specCount>1)
-	local buildRows={}
-	for i=1,math.min(TOP,#order)do
-		buildRows[i]={name=buildNames[i],count=order[i].deaths}
+	local buildAll,buildRows={},{}
+	for i=1,#order do
+		buildAll[i]={name=buildNames[i],count=order[i].deaths}
+		if i<=TOP then
+			buildRows[i]=buildAll[i]
+		end
 	end
-	s.builds={rows=buildRows,more=#order-#buildRows,before=before,unread=unread}
+	s.builds={rows=buildRows,more=#order-#buildRows,all=buildAll,before=before,unread=unread}
 	return s
 end
 
-local function listLines(lines,label,list,searchable)
-	if#list.rows==0 then
+local function topOf(room,label)
+	local n=type(room)=="table"and room[label]or nil
+	return type(n)=="number"and n>=0 and n or TOP
+end
+
+local function firstRows(list,top)
+	local all=list.all or list.rows
+	local rows={}
+	for i=1,math.min(top,#all)do
+		rows[i]=all[i]
+	end
+	return rows,#all-#rows
+end
+
+local function listLines(lines,label,list,top,searchable)
+	local rows,more=firstRows(list,top)
+	if#rows==0 and more==0 then
 		lines[#lines+1]={label=label,text=NONE}
 		return
 	end
-	for _,g in ipairs(list.rows)do
+	for _,g in ipairs(rows)do
 		local name=tostring(g.name)
 		lines[#lines+1]={label=label,text=name,n=g.count,search=searchable and name or nil,newest=g.id}
 	end
-	if list.more>0 then
-		lines[#lines+1]={label=label,text=("and %d more"):format(list.more)}
+	if more>0 then
+		lines[#lines+1]={label=label,text=("and %d more"):format(more)}
 	end
 end
 
@@ -346,7 +373,7 @@ local function fixedLines(lines,label,counts,rows,of)
 	end
 end
 
-function A.statsLines(s)
+function A.statsLines(s,room)
 	if s.count==0 then
 		return{{text="No deaths to count"}}
 	end
@@ -354,9 +381,12 @@ function A.statsLines(s)
 	local function line(label,text)
 		lines[#lines+1]={label=label,text=text}
 	end
-	listLines(lines,"Most deaths at level",s.levels)
-	listLines(lines,"Deadliest zones",s.zones,true)
-	listLines(lines,"Top killers",s.killers,true)
+	local function rankedLines(label,list,searchable)
+		listLines(lines,label,list,topOf(room,label),searchable)
+	end
+	rankedLines("Most deaths at level",s.levels)
+	rankedLines("Deadliest zones",s.zones,true)
+	rankedLines("Top killers",s.killers,true)
 	local hour=s.hour
 	line("Deadliest hour",hour and("%s to %s, %s"):format(A.clockHour(hour.hour),A.clockHour((hour.hour+1)%24),count(hour.count,"death"))or NONE)
 	line("Time dead",s.dead and(A.span(s.dead.seconds)..", over "..count(s.dead.count,"death"))or NONE)
@@ -384,16 +414,17 @@ function A.statsLines(s)
 	if not s.stretch and not s.since then
 		line(LONGEST,NONE)
 	end
-	listLines(lines,"By killer kind",s.kinds)
+	rankedLines("By killer kind",s.kinds)
 	fixedLines(lines,"Solo or grouped",s.grouped,GROUPED)
 	fixedLines(lines,"Movement state",s.movement,MOVEMENT_ROWS,s.movementDeaths)
 	local PACE="Time played per death"
 	if s.pace then
-		for _,p in ipairs(s.pace.rows)do
+		local rows,more=firstRows(s.pace,topOf(room,PACE))
+		for _,p in ipairs(rows)do
 			lines[#lines+1]={label=PACE,text=p.name..": one every "..A.span(p.seconds),char=p.guid,lead=p.name}
 		end
-		if s.pace.more>0 then
-			line(PACE,("and %d more"):format(s.pace.more))
+		if more>0 then
+			line(PACE,("and %d more"):format(more))
 		end
 	else
 		line(PACE,NONE)
@@ -414,11 +445,12 @@ function A.statsLines(s)
 	end
 	local BUILD="By build"
 	local builds=s.builds
-	for _,g in ipairs(builds.rows)do
+	local buildRows,buildMore=firstRows(builds,topOf(room,BUILD))
+	for _,g in ipairs(buildRows)do
 		lines[#lines+1]={label=BUILD,text=g.name,n=g.count}
 	end
-	if builds.more>0 then
-		line(BUILD,("and %d more"):format(builds.more))
+	if buildMore>0 then
+		line(BUILD,("and %d more"):format(buildMore))
 	end
 	local beforeNote,unreadNote=A.buildsNote(builds.before,0),A.buildsNote(0,builds.unread)
 	if beforeNote then
@@ -427,7 +459,7 @@ function A.statsLines(s)
 	if unreadNote then
 		line(BUILD,unreadNote)
 	end
-	if#builds.rows==0 and not beforeNote and not unreadNote then
+	if#buildRows==0 and buildMore==0 and not beforeNote and not unreadNote then
 		line(BUILD,"None yet")
 	end
 	return lines

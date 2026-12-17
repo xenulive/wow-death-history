@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -6,7 +6,7 @@
 local _,A=...
 
 local KINDS={
-	journal={width=760,height=604,floorW=632,floorH=508},
+	journal={width=760,height=710,floorW=632,floorH=700},
 }
 
 local frames={}
@@ -245,6 +245,11 @@ function A.sizeWindow(kind,width,height)
 	return clamped
 end
 
+function A.dropTypedSize(kind)
+	typedSize[kind]=nil
+	return A.applyStoredGeometry(kind)
+end
+
 function A.resetWindowSize(kind)
 	local state=A.setStoredGeometry(kind,nil)
 	local width,height=A.authoredGeometry(kind)
@@ -257,6 +262,17 @@ local function leftButtonUp()
 	end
 	local read,down=pcall(IsMouseButtonDown,"LeftButton")
 	return read and down==false
+end
+
+function A.seatGripPoint(grip)
+	local window=grip and grip.window
+	if not window then
+		return false
+	end
+	local inset=A.metric("gripInset")
+	grip:ClearAllPoints()
+	grip:SetPoint("BOTTOMRIGHT",window,"BOTTOMRIGHT",-inset,inset)
+	return true
 end
 
 function A.attachResize(frame,kind,onResize,rowsFor)
@@ -322,6 +338,7 @@ function A.attachResize(frame,kind,onResize,rowsFor)
 	local built,grip=pcall(A.grip,frame,released,pressedDown)
 	if built and grip then
 		frame.grip=grip
+		A.seatGripPoint(grip)
 	else
 		A.drop("build:grip",grip)
 	end

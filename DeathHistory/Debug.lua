@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -8,6 +8,8 @@ local _,A=...
 local BOUNDS={capture=200,data=100,error=50}
 
 local CATEGORIES={"capture","data","error"}
+
+local ALIASES={ui="data"}
 
 local FIELD_MAX=80
 
@@ -21,31 +23,46 @@ local FIELDS={
 	"source","link",
 	"earlier","set",
 	"via",
-	"state","angle",
+	"state","angle","x","y",
+	"lines","frame",
 	"page",
 	"headline",
+	"peakHours",
 	"width","height","rows",
-	"fontRole","gameFaces","ownFaces",
-	"records","tiles","weeks","firstWeek","lastWeek","dropped","undated","chars","total",
+	"fontRole","created","gameFaces","ownFaces",
+	"records","tiles","weeks","days","quiet","firstWeek","lastWeek","dropped","undated","chars","total",
 	"segments","handed","withdrawn","credits","unread","desc",
-	"toast","toastSeconds","mapPoints","mapHeatmap","tooltip","loginLine","minimap","stored","latest",
+	"recordCols",
+	"byCharRows","byCharMore",
+	"toast","toastSeconds","toastRightClick","mapPoints","mapHeatmap","mapMarker","mapMarkerColor","tooltip","loginLine","minimap","stored","latest",
 	"pinned","slot",
 	"restoreArmed","resetArmed",
 	"bestsLine","unitMenu","chatWindow","soundBest","soundSaved","rememberTab","rememberFilters",
 	"windowScale","largeText","clock","recorded",
+	"find","pages","inert","content","room",
 	"fell",
 	"cue","played",
+	"button","action",
 	"shown",
 	"scale","bodySize","rowHeight","fallen",
+	"theme","types","dense","asked","regions","hint","phrases",
 	"constants","ceiling","generated","band","ms","share","roomArmed",
 	"build","named","hero","pvp",
 	"encounter","window","over1","over5","over10","over50","over100","over500","over1000",
 	"drainMean","drainMax","samples","peak","session",
 	"calls","between","foldUs","foldBytes","newUs","newBytes",
 	"events","attackers","hidden","plates",
-	"layout","cut","kept",
+	"layout","cols","cut","kept",
 	"cards","scrolled","narrowed","deaths","hits","hitRows","cutCols",
+	"firstNames","bossFirsts","headCut","bossRows","charRows",
+	"charW",
 	"fn","refusedFn","combat","word","since",
+	"opened",
+	"inView",
+	"art","textureRead","alpha","level","levelAbove","cursorSet","tinted","gripSeat","gripX","gripY",
+	"tabLabel","tabAsked","tabFloor","tabWidth","need","typePalette",
+	"titleSize","titleBoxTop","titleBoxBottom","barTop","barBottom","clearAbove","clearBelow","titleMeasured",
+	"titleFit","longest","anchor","check",
 	"reason",
 	"err",
 	"rep","lastAt",
@@ -171,6 +188,7 @@ function A.trace(ev,fields,cat)
 	if tracing then
 		return false
 	end
+	cat=ALIASES[cat]or cat
 	cat=BOUNDS[cat]and cat or"capture"
 	tracing=true
 	calls[cat]=(calls[cat]or 0)+1

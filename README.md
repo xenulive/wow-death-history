@@ -25,22 +25,29 @@ companion app.
 
 - Every death goes into one journal, newest first, with its killer, zone, level and type. Narrow it by
   kind of death, by character or by search, and open any death to see where it happened, your build,
-  your group, your gear's durability and how you came back.
+  your group, your gear's durability and how you came back. A band over the list counts the deaths you're
+  looking at, today's, your longest time alive, how long you've been dead and your top killer.
 - The game's Death Recap is kept with each death: the hits that killed you, newest first, the total
   damage, how long it took and how many enemies were on you.
 - The **Instances** tab gives each dungeon and raid you died in a card. Pick one to see its bosses, when
   you died there, each death and its recap; click a boss to narrow it to that boss.
 - The **Stats** tab answers what kills you most, where, at what level and at what hour, how long you
   stay dead, how you come back, and whether you die more alone or grouped, with charts of your deaths
-  by week, by character and by type.
-- Every death on the world map, as a point or as a heatmap of where you die most.
-- When you come back to life, a short message names what killed you and how many times it has. The
+  by day or week, by character and by type.
+- Every death on the world map, as a dot, skull, gravestone or cross in the color you pick, over a
+  heatmap glowing where you die most.
+- When you come back to life, a short message names what killed you and how many times it has, and you
+  can drag it where you want it. The
   tooltip of a creature or player that has killed you says how often and when last, and its right-click
   menu lists those deaths.
 - Type the killer of a death the game didn't name.
+- With PvPHistory installed, a battleground, arena or world PvP death names the match it happened in,
+  and a click opens that match in PvPHistory, which can open the deaths of a match here in turn.
 - Every death is kept, with no limit. A line at login warns you as your deaths fill the saved file, and
   a copy in each character's own file, written when you log out, brings them back if the game ever loses
   the main one.
+- The **Settings** tab holds every setting on seven pages with a find box, among them a flat dark look,
+  shorter rows and death type colors told apart under color blindness.
 - A minimap button, an entry in the addon menu beside the minimap, a key you can bind, and a feed of
   today's deaths for an addon that shows a data bar.
 
@@ -156,4 +163,4 @@ The bundled Barlow Semi Condensed and IBM Plex Mono fonts are under the
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This addon is not affiliated with or
 endorsed by Blizzard.
 
-<!-- reviewed at 0.40.4 -->
+<!-- reviewed at 0.53.2 -->

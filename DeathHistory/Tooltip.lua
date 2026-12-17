@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -8,7 +8,7 @@ local _,A=...
 local registered=false
 local refusal="absent"
 
-function A.tooltipAvailable()
+function A.killerTooltipState()
 	return registered,not registered and refusal or nil
 end
 
@@ -82,9 +82,11 @@ function A.tooltipBlock(tooltip,entry)
 	end
 
 	tooltip:AddLine(" ")
+	local lr,lg,lb=A.rgb("label")
+	local tr,tg,tb=A.rgb("text")
 	tooltip:AddDoubleLine("DeathHistory",("Killed you %s time%s"):format(A.tinted(entry.count,A.color("figureBad")),
 		entry.count==1 and""or"s"),
-		1,0.82,0,1,1,1)
+		lr,lg,lb,tr,tg,tb)
 	local n=1
 
 	local rec=type(entry.newest)=="table"and entry.newest or{}
@@ -179,11 +181,13 @@ function A.tooltipSample()
 		return nil,"unbuilt"
 	end
 	tooltip:SetOwner(UIParent,"ANCHOR_NONE")
+	A.styleTooltip(tooltip)
 	if type(tooltip.ClearAllPoints)=="function"and type(tooltip.SetPoint)=="function"then
 		tooltip:ClearAllPoints()
 		tooltip:SetPoint("CENTER",UIParent,"CENTER",0,0)
 	end
-	tooltip:SetText(A.capturedKillerName(rec)or"Unknown",1,1,1,1,false)
+	local r,g,b=A.rgb("text")
+	tooltip:SetText(A.capturedKillerName(rec)or"Unknown",r,g,b,1,false)
 	local key=A.killerKey(rec.killer)
 	local index=key and A.killerIndex(A.db())
 	local n=A.tooltipBlock(tooltip,index and index[key])
@@ -217,17 +221,11 @@ local function register()
 		return false,"absent"
 	end
 
-	local ok,err=pcall(processor.AddTooltipPostCall,kind,function(tooltip)
-		local appended,failure=pcall(append,tooltip)
-		if not appended then
-			A.drop("tooltip",failure)
-		end
-	end)
-	if not ok then
-		A.drop("register:tooltip",err)
-		return false,"refused"
+	if A.hookUnitTooltip(append)then
+		return true
 	end
-	return true
+	A.drop("register:tooltip")
+	return false,"refused"
 end
 
 local took,why=register()

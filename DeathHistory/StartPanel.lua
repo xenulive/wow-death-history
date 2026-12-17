@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -6,7 +6,7 @@
 local _,A=...
 
 local AREA_TOP=60
-local AREA_BOTTOM=26+20
+local AREA_FOOTER=26
 local AREA_SIDE=8
 local TILE_WIDTH=136
 local TILE_HEIGHT=46
@@ -27,13 +27,13 @@ local function buildTile(parent)
 	local tile=CreateFrame("Frame",nil,parent)
 	tile.ground=tile:CreateTexture(nil,"BACKGROUND")
 	tile.ground:SetAllPoints(tile)
-	tile.ground:SetColorTexture(A.color("startTileGround"))
-	tile.label=A.text(tile,"label","OVERLAY")
+	A.paint(tile.ground,"startTileGround")
+	tile.label=A.roleText(tile,"label","OVERLAY")
 	tile.label:SetPoint("TOPLEFT",tile,"TOPLEFT",TILE_PAD,-TILE_PAD)
-	tile.figure=A.text(tile,"numberLarge","OVERLAY")
+	tile.figure=A.roleText(tile,"numberFigure","OVERLAY")
 	tile.figure:SetPoint("TOPLEFT",tile.label,"BOTTOMLEFT",0,-LINE_GAP)
 	tile.figure:SetText("0")
-	tile.unit=A.text(tile,"note","OVERLAY")
+	tile.unit=A.roleText(tile,"note","OVERLAY")
 	tile.unit:SetPoint("BOTTOMLEFT",tile.figure,"BOTTOMRIGHT",LINE_GAP,0)
 	tile.unit:SetText("deaths")
 	return tile
@@ -58,16 +58,16 @@ end
 local function buildPanel(frame)
 	local panel=CreateFrame("Frame",nil,frame)
 	panel:SetFrameLevel(frame:GetFrameLevel()+LEVEL_OVER)
-	panel.heading=A.text(panel,"headingLarge","OVERLAY")
+	panel.heading=A.roleText(panel,"headingLarge","OVERLAY")
 	panel.heading:SetText("No deaths yet.")
-	panel.next=A.text(panel,"bodyMedium","OVERLAY")
+	panel.next=A.roleText(panel,"bodyMedium","OVERLAY")
 	panel.next:SetText("Your next death appears here.")
 	panel.tiles={}
 	panel.button=A.pill(panel,"Show sample deaths",function()
 		pressSample(panel)
 	end,BUTTON_WIDTH)
 	panel.button:SetHeight(BUTTON_HEIGHT)
-	panel.term=A.text(panel,"note","OVERLAY")
+	panel.term=A.roleText(panel,"note","OVERLAY")
 	panel.term:SetText(A.SAMPLE_TERM)
 	panel:Hide()
 	frame.startPanel=panel
@@ -76,7 +76,7 @@ end
 
 local function paintTile(tile,key)
 	tile.label:SetText(A.TYPE_LABELS[key]:upper())
-	tile.label:SetTextColor(A.typeColor(key))
+	A.paint(tile.label,A.typeEntry(key),"text")
 end
 
 local function tileWidth(panel,count)
@@ -97,7 +97,7 @@ end
 
 local function layOut(frame,panel,count)
 	local room=(frame:GetWidth()or 0)-AREA_SIDE*2
-	local tall=(frame:GetHeight()or 0)-AREA_TOP-AREA_BOTTOM
+	local tall=(frame:GetHeight()or 0)-AREA_TOP-AREA_FOOTER-A.footBand()
 	local width=tileWidth(panel,count)
 	local columns=A.startColumns(COLUMNS,width,room)
 	local rows=math.ceil(count/columns)

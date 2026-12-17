@@ -1,11 +1,9 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
 -- License: MIT, see LICENSE
 local _,A=...
-
-local PREFIX="DeathHistory: "
 
 local DEBUG_LINES=20
 
@@ -17,7 +15,7 @@ function A.sayRouteMoved()
 end
 
 function A.say(text)
-	local line=PREFIX..tostring(text)
+	local line=A.chatPrefix()..tostring(text)
 	local frame,window,fell=A.chatRoute()
 	if frame~=nil and not pcall(frame.AddMessage,frame,line)then
 		frame,window,fell=nil,"main","none"
@@ -105,6 +103,8 @@ local function ago(at)
 	return count(math.floor(s/86400),"day").." ago"
 end
 
+A.ago=ago
+
 local KINDS={
 	player="a player",
 	creature="a creature",
@@ -191,7 +191,7 @@ function A.detailLines(rec,colored)
 		add("Killer",A.killerName(rec))
 	elseif type(k)=="table"then
 		local class=A.killerClass(rec)
-		local line=class and A.tone(colored,A.killerName(rec),A.classColor(class))or A.killerName(rec)
+		local line=class and A.tone(colored,A.killerName(rec),A.classTint(class))or A.killerName(rec)
 		if k.creatureID then
 			line=line..", "..dim("creature "..k.creatureID)
 		end
@@ -227,11 +227,11 @@ function A.detailLines(rec,colored)
 	local chars=db and db.chars
 	local char=type(chars)=="table"and rec.char and chars[rec.char]or nil
 	local token=type(char)=="table"and type(char.class)=="string"and char.class or nil
-	local class=token and A.tone(colored,classWord(token),A.classColor(token))
+	local class=token and A.tone(colored,classWord(token),A.classTint(token))
 	local name=A.charName(char)
 	local who={}
 	if name then
-		who[1]=A.tone(colored,name,A.classColor(token))
+		who[1]=A.tone(colored,name,A.classTint(token))
 	end
 	if rec.level then
 		who[#who+1]="Level "..A.tone(colored,rec.level,A.color("figureLevel"))..(class and(" "..class)or"")
@@ -264,7 +264,7 @@ function A.detailLines(rec,colored)
 				about[#about+1]=tostring(m.level)
 			end
 			local memberClass=type(m.class)=="string"and m.class or nil
-			members[i]=A.tone(colored,m.name or"someone",A.classColor(memberClass))
+			members[i]=A.tone(colored,m.name or"someone",A.classTint(memberClass))
 				..(#about>0 and(" "..dim("("..table.concat(about," ")..")"))or"")
 		end
 		add("Group",table.concat(members,", "))
@@ -435,41 +435,40 @@ function A.recapColumns(rec,colored)
 	return out
 end
 
-function A.recapTooltipLines(rec,colored)
+function A.recapTooltipRows(rec,colored)
 	if type(rec.recap)~="table"or#rec.recap==0 then
 		return nil
 	end
-	local out={}
+	local rows={}
 	for _,e in ipairs(rec.recap)do
 		local what=hitName(e)
 		local school=e.event~="SWING_DAMAGE"and SCHOOLS[e.school]or nil
 		if school then
 			what=what.." ("..school..")"
 		end
-		local cols={e.name or KINDS[e.kind]or"something",hitTone(colored,e,what)}
-		if e.amount then
-			cols[#cols+1]=hitTone(colored,e,tostring(e.amount))
-		end
-		if e.age then
-			cols[#cols+1]=("%.1f s"):format(e.age)
-		end
-		out[#out+1]=table.concat(cols,"   ")
+		rows[#rows+1]={
+			source=e.name or KINDS[e.kind]or"something",
+			hit=hitTone(colored,e,what),
+			amount=e.amount and hitTone(colored,e,tostring(e.amount))or nil,
+			age=e.age and("%.1fs"):format(e.age)or nil,
+		}
 	end
+	local foot
 	local damage=rec.damage
 	if type(damage)=="table"then
-		local foot={}
+		local parts={}
 		if damage.total then
-			foot[1]=(damage.partial and"at least "or"")..A.tone(colored,grouped(damage.total),A.color("figureBad"))
+			parts[1]=(damage.partial and"at least "or"")..A.tone(colored,grouped(damage.total),A.color("figureBad"))
 				..(damage.maxHealth and(" of "..grouped(damage.maxHealth).." max health")or" damage")
 		end
 		if damage.events then
-			foot[#foot+1]=count(damage.events,"hit")
+			parts[#parts+1]=count(damage.events,"hit")
 		end
-		if#foot>0 then
-			out[#out+1]=table.concat(foot,", ")
+		if#parts>0 then
+			foot=table.concat(parts,", ")
 		end
 	end
-	return out
+	return{rows=rows,foot=foot}
 end
 
 local REFUSED={
@@ -565,7 +564,7 @@ end
 
 local TYPED_REFUSED={
 	["no-death"]="no saved death has that number",
-	sandbox="the sandbox is up, so nothing is typed. /reload ends it",
+	sandbox="the sandbox is up, so nothing is typed. /dh debug sandbox off ends it",
 	captured="the game named this death's killer, so it cannot be typed over",
 	empty="that death has no typed killer to clear",
 	["too-long"]=("that name is too long; a typed killer holds at most %d bytes, and an accented letter takes two or more"):format(A.TYPED_MAX),
@@ -709,7 +708,7 @@ function A.refusedText(why)
 end
 
 function A.sandboxRefusal(word)
-	return("/dh %s writes the saved deaths, so the sandbox refuses it. /reload ends the sandbox"):format(word)
+	return("/dh %s writes the saved deaths, so the sandbox refuses it. /dh debug sandbox off ends the sandbox"):format(word)
 end
 
 local SANDBOX_REFUSES={killer=true,simulate=true,backup=true,restore=true,reset=true}
@@ -724,8 +723,15 @@ function A.sandboxWord()
 	end
 	A.trace("sandbox",{state="started"},"data")
 	A.say(("sandbox: this session reads a store of %d deaths, and the saved deaths are untouched. "
-		.."/dh debug fixture fills it, and /reload ends it"):format(#box.deaths))
+		.."/dh debug fixture fills it, and /dh debug sandbox off or /reload ends it"):format(#box.deaths))
 	return box
+end
+
+function A.sandboxOffWord()
+	local was=A.endSandbox("typed")
+	A.say(was and"sandbox: ended, and every view reads the saved deaths again"
+		or"sandbox: none was up, so the saved deaths were already shown")
+	return was
 end
 
 function A.fixtureWord()
@@ -734,25 +740,162 @@ function A.fixtureWord()
 	return n,why
 end
 
-local COMMAND_KEYS={
-	[""]="journal",drops="drops",settings="settings",last="last",stats="stats",
-	simulate="simulate",["simulate clear"]="simulate clear",backup="backup",debug="debug",
-	["debug sandbox"]="debug sandbox",["debug fixture"]="debug fixture",
-	["debug fixture clear"]="debug fixture clear",["debug clear"]="debug clear",reset="reset",
-	["reset confirm"]="reset confirm",size="size",room="room",["room confirm"]="room confirm",
-	["debug ceiling"]="debug ceiling",["debug forbidden"]="debug forbidden",
+local HELP_ROWS={
+	{word="",text="opens or closes the death journal"},
+	{word="help",text="this list; commands is the same word, and help debug lists the maintenance words"},
+	{word="last",text="the newest death, line by line"},
+	{word="stats",text="every saved death folded into figures"},
+	{word="killer",lead=true,args=" <number> [name]",
+		text="types the killer of a death the game did not name; the number alone clears it"},
+	{word="settings",lead=true,args=" [page]",text="opens the Settings tab on a page; options is the same word"},
+	{word="settings find",sub=true,args=" <words>",text="opens the Settings tab on the settings the words find"},
+	{word="settings addons",sub=true,text="opens the settings page under the game's AddOns options"},
+	{word="simulate",text="saves a simulated death to try the views on"},
+	{word="simulate clear",text="removes every simulated death"},
+	{word="backup",text="what the backup copy the last logout kept holds"},
+	{word="restore",lead=true,args=" [pinned]",
+		text="merges the backup copy back; pinned merges the copy the last reset kept"},
+	{word="size",text="how much of the file's room the stored deaths use"},
+	{word="room",text="offers to remove the oldest deaths once the file is nine tenths full"},
+	{word="room confirm",text="removes the deaths room offered, keeping a copy"},
+	{word="reset",text="offers to delete every saved death"},
+	{word="reset confirm",text="deletes every saved death, keeping a copy"},
+	{word="drops",text="the failures caught this session"},
+	{word="perf",lead=true,args=" [trace]",
+		text="the frame time the game's addon profiler reads; trace times a debug log write"},
+	{word="debug",debug=true,text="the debug log's newest entries"},
+	{word="debug clear",debug=true,text="empties the debug log"},
+	{word="debug forbidden",debug=true,text="tries an action the game forbids and logs the refusal"},
+	{word="debug sandbox",debug=true,text="starts a session-only store every view reads"},
+	{word="debug sandbox off",debug=true,text="ends the sandbox"},
+	{word="debug fixture",debug=true,text="fills the sandbox with generated deaths"},
+	{word="debug fixture clear",debug=true,text="removes the generated deaths from the sandbox"},
+	{word="debug ceiling",debug=true,args=" <number>|clear",text="the constant limit the sandbox measures against"},
+	{word="window",debug=true,lead=true,args=" <words>",text="opens a view and prints its rectangle in screen pixels"},
 }
-local COMMAND_LEADS={perf="perf",killer="killer",restore="restore",window="window"}
+
+function A.commandRows()
+	local out={}
+	for i,row in ipairs(HELP_ROWS)do
+		out[i]={word=row.word,args=row.args,text=row.text,debug=row.debug==true}
+	end
+	return out
+end
+
+local COMMAND_KEYS={[""]="journal"}
+local COMMAND_LEADS={}
+local COMMAND_WORDS={}
+do
+	local seen={}
+	for _,row in ipairs(HELP_ROWS)do
+		if row.word~=""and not row.sub then
+			COMMAND_KEYS[row.word]=row.word
+		end
+		local first=row.word:match("^%S+")
+		if row.lead then
+			COMMAND_LEADS[first]=first
+		end
+		if first and not seen[first]then
+			seen[first]=true
+			COMMAND_WORDS[#COMMAND_WORDS+1]=first
+		end
+	end
+	COMMAND_KEYS.help="help"
+	COMMAND_KEYS["help debug"]="help"
+	COMMAND_WORDS[#COMMAND_WORDS+1]="commands"
+	COMMAND_WORDS[#COMMAND_WORDS+1]="options"
+end
+
+local function editDistance(one,two,bound)
+	if one==two then
+		return 0
+	end
+	if math.abs(#one-#two)>bound then
+		return bound+1
+	end
+	local older,previous,current={},{},{}
+	for j=0,#two do
+		previous[j]=j
+	end
+	for i=1,#one do
+		current[0]=i
+		local best=current[0]
+		for j=1,#two do
+			local swap=one:sub(i,i)==two:sub(j,j)and 0 or 1
+			local step=math.min(previous[j]+1,current[j-1]+1,previous[j-1]+swap)
+			if i>1 and j>1 and one:sub(i,i)==two:sub(j-1,j-1)and one:sub(i-1,i-1)==two:sub(j,j)then
+				step=math.min(step,older[j-2]+1)
+			end
+			current[j]=step
+			if step<best then
+				best=step
+			end
+		end
+		if best>bound then
+			return bound+1
+		end
+		older,previous,current=previous,current,older
+	end
+	return previous[#two]
+end
+
+function A.nearestCommand(word)
+	if type(word)~="string"or word==""then
+		return nil
+	end
+	local wanted=word:lower()
+	for i=1,#COMMAND_WORDS do
+		if#wanted>=2 and COMMAND_WORDS[i]:sub(1,#wanted)==wanted then
+			return COMMAND_WORDS[i]
+		end
+	end
+	local bound=#wanted>=5 and 2 or 1
+	local best,at=nil,bound+1
+	for i=1,#COMMAND_WORDS do
+		local far=editDistance(wanted,COMMAND_WORDS[i],bound)
+		if far<=bound and far<at then
+			best,at=COMMAND_WORDS[i],far
+		end
+	end
+	return best
+end
+
+local function reportUsage(debug)
+	for _,row in ipairs(HELP_ROWS)do
+		if(row.debug==true)==debug then
+			A.say(("/dh%s%s: %s"):format(row.word~=""and(" "..row.word)or"",row.args or"",row.text))
+		end
+	end
+	if not debug then
+		A.say("/dh help debug lists the maintenance words; /deathhistory is the same as /dh")
+	end
+end
+
+local function reportMiss(word)
+	local near=A.nearestCommand(word:match("^%S+")or word)
+	if near then
+		A.say(("unknown command %q. Did you mean %q? Type /dh help for the list"):format(word,near))
+		return
+	end
+	A.say(("unknown command %q. Type /dh help for the list"):format(word))
+end
 
 SLASH_DEATHHISTORY1="/deathhistory"
 SLASH_DEATHHISTORY2="/dh"
 
 SlashCmdList.DEATHHISTORY=function(msg)
 	local word=strtrim(msg or""):lower():gsub("%s+"," ")
+	if word=="options"or word:sub(1,8)=="options "then
+		word="settings"..word:sub(8)
+	elseif word=="commands"then
+		word="help"
+	end
 	local db=A.db()
 	A.trace("command",{op=COMMAND_KEYS[word]or(word:match("^debug ceiling ")and"debug ceiling")
 		or COMMAND_LEADS[word:match("^%S+")or""]or"other"},"data")
-	if word=="drops"then
+	if word=="help"or word=="help debug"then
+		reportUsage(word=="help debug")
+	elseif word=="drops"then
 		local caught=0
 		for r,d in pairs(A.drops)do
 			caught=caught+1
@@ -761,9 +904,17 @@ SlashCmdList.DEATHHISTORY=function(msg)
 		if caught==0 then
 			A.say("no failures caught")
 		end
-	elseif word=="settings"then
+	elseif word=="settings"or word:sub(1,9)=="settings "then
 		A.panelWordTyped("settings")
-		local ok,why=A.openSettings()
+		local arg=word:sub(10)
+		local ok,why
+		if arg=="addons"then
+			ok,why=A.openSettings()
+		elseif arg=="find"or arg:sub(1,5)=="find "then
+			ok,why=A.settingsFind(arg:sub(6))
+		else
+			ok,why=A.openSettingsPage(arg~=""and arg or nil)
+		end
 		if not ok then
 			A.say(why)
 		end
@@ -837,6 +988,8 @@ SlashCmdList.DEATHHISTORY=function(msg)
 		A.controlWord()
 	elseif word=="debug sandbox"then
 		A.sandboxWord()
+	elseif word=="debug sandbox off"then
+		A.sandboxOffWord()
 	elseif word=="debug fixture"then
 		A.fixtureWord()
 	elseif word=="debug fixture clear"then
@@ -865,6 +1018,6 @@ SlashCmdList.DEATHHISTORY=function(msg)
 	elseif word=="debug ceiling"or word:sub(1,14)=="debug ceiling "then
 		ceilingWord(word:sub(15))
 	else
-		A.say("/deathhistory or /dh opens the journal; it also takes last, stats, killer, simulate, simulate clear, settings, backup, restore, drops, perf, perf trace, debug, debug forbidden, debug sandbox, debug fixture, debug ceiling, window, size, room or reset")
+		reportMiss(word)
 	end
 end

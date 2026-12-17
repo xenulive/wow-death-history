@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -7,9 +7,14 @@ local _,A=...
 
 BINDING_HEADER_DEATHHISTORY="DeathHistory"
 BINDING_NAME_DEATHHISTORY_TOGGLE="Open or close the journal"
+BINDING_NAME_DEATHHISTORY_LAST="Open the last death"
 
 function DeathHistory_Toggle()
 	A.toggleJournal()
+end
+
+function DeathHistory_OpenLast()
+	A.openJournal(A.last(),"deaths")
 end
 
 local TAGS={
