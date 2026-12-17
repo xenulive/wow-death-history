@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -25,7 +25,7 @@ local function link(kind,payload,text)
 		return text
 	end
 
-	return("|H%s%s:%s|h%s[%s]|r|h"):format(PREFIX,kind,payload,A.colorEscape("link"),text)
+	return("|H%s%s:%s|h%s[%s]|r|h"):format(PREFIX,kind,payload,A.colorEscape("linkText"),text)
 end
 
 function A.deathLink(id,text)

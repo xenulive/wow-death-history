@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -28,14 +28,22 @@ local function toMidnight(at)
 	return 86400-(t.hour*3600+t.min*60+t.sec)
 end
 
-function A.brokerText()
-	local db,at=A.db(),now()
+function A.todayWindow()
+	local at=now()
 	local left=at and toMidnight(at)
-	if not(db and type(db.deaths)=="table"and left)then
-		return"0 today"
+	if not left then
+		return nil
 	end
 	local stop=at+left
-	local start=stop-86400
+	return stop-86400,stop
+end
+
+local function today()
+	local db=A.db()
+	local start,stop=A.todayWindow()
+	if not(db and type(db.deaths)=="table"and start)then
+		return nil
+	end
 	local n,killer=0,nil
 	local deaths=db.deaths
 	for i=#deaths,1,-1 do
@@ -45,7 +53,12 @@ function A.brokerText()
 			killer=killer or A.killerName(rec)
 		end
 	end
-	return("%d today"):format(n)..(killer and(", last: "..killer)or"")
+	return n,killer
+end
+
+function A.brokerText()
+	local n,killer=today()
+	return("%d today"):format(n or 0)..(killer and(", last: "..killer)or"")
 end
 
 local function armMidnight()
@@ -83,26 +96,96 @@ function A.brokerRefresh()
 	end
 end
 
-local SHOWN={Killer=true,Where=true,After=true}
+local HINT="Click: journal \194\183 Right click: settings"
 
-function A.tooltipLines()
+local function pair(left,right,leftColor,rightColor)
+	return{left=left,right=right,leftColor=leftColor,rightColor=rightColor}
+end
+
+local function tone(name)
+	local r,g,b=A.color(name)
+	return{r,g,b}
+end
+
+local function deathCount(n)
+	return("%d death%s"):format(n,n==1 and""or"s")
+end
+
+function A.minimapLines()
+	local accent,dim,text=tone("accent"),tone("dim"),tone("text")
+	local hint=pair(HINT,nil,dim)
+	local n=today()
 	local rec=A.last()
-	if not rec then
-		return{"no deaths saved"}
+	if type(rec)~="table"then
+		return{pair("DeathHistory","0 today",accent,text),pair("No deaths saved yet",nil,text),
+			pair(" "),hint},{state="empty"}
 	end
-	local lines={A.summaryLine(rec)}
-	for _,line in ipairs(A.detailLines(rec))do
-		if SHOWN[line.label]then
-			lines[#lines+1]=line.label..": "..line.text
+
+	local db=A.db()
+	local total=0
+	for _,held in ipairs(db.deaths)do
+		if type(held)=="table"then
+			total=total+1
 		end
 	end
-	return lines
+	local lines={pair("DeathHistory",n and("%d today"):format(n)or nil,accent,text)}
+	if n then
+		lines[#lines+1]=pair("Today",deathCount(n),text,n>0 and tone("figureBad")or text)
+	end
+	lines[#lines+1]=pair("Total",deathCount(total),text,text)
+
+	local after=type(rec.after)=="table"and rec.after or nil
+	local open=type(db.open)=="table"and db.open.id==rec.id
+	local at=now()
+	if at and type(rec.at)=="number"and not open and rec.simulated~=true then
+		local back=rec.at+(after and type(after.seconds)=="number"and after.seconds or 0)
+		lines[#lines+1]=pair("Alive for",A.shortSpan(math.max(0,at-back)),text,tone("figureGood"))
+	end
+
+	lines[#lines+1]=pair(" ")
+	lines[#lines+1]=pair("Last death",A.ago(rec.at),accent,dim)
+	local killerColor=text
+	local class=A.killerClass(rec)
+	if class then
+		local r,g,b=A.classTint(class)
+		killerColor={r,g,b}
+	end
+	local tr,tg,tb=A.typeColor(A.classify(rec))
+	lines[#lines+1]=pair(A.killerName(rec)or"an unknown killer",A.typeLabel(rec),killerColor,{tr,tg,tb})
+	local dead,deadColor=nil,nil
+	if after and type(after.seconds)=="number"then
+		dead,deadColor=A.shortSpan(after.seconds).." dead",tone("figureTime")
+	elseif open then
+		dead,deadColor="not back yet",dim
+	end
+	lines[#lines+1]=pair(type(rec.zone)=="string"and rec.zone or"an unknown zone",dead,text,deadColor)
+
+	lines[#lines+1]=pair(" ")
+	lines[#lines+1]=hint
+	return lines,{total=total}
+end
+
+function A.drawTooltipLines(tooltip,lines)
+	local drawn=0
+	for _,held in ipairs(lines or{})do
+		local l=held.leftColor or{1,1,1}
+		if held.right~=nil then
+			local r=held.rightColor or l
+			tooltip:AddDoubleLine(held.left,held.right,l[1],l[2],l[3],r[1],r[2],r[3])
+		else
+			tooltip:AddLine(held.left,l[1],l[2],l[3])
+		end
+		drawn=drawn+1
+	end
+	return drawn
 end
 
 local function drawTooltip(tooltip)
-	for _,line in ipairs(A.tooltipLines())do
-		tooltip:AddLine(line)
+	if type(tooltip)~="table"or type(tooltip.AddLine)~="function"then
+		return
 	end
+	A.styleTooltip(tooltip)
+	A.drawTooltipLines(tooltip,(A.minimapLines()))
 end
 
 local function library()

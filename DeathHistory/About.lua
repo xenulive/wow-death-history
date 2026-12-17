@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -9,12 +9,21 @@ local about
 
 local FACT_ROWS,RECORD_ROWS=3,6
 
-local PAD,GAP,ICON,KEY_COLUMN,FACT_ROW,RECORD_ROW=12,8,48,64,18,36
-local HOST_W=616
+local PAD,GAP,ICON,FACT_GAP=12,8,48,24
+local HOST_W,HOST_H=616,456
 local RECORD_CARD_H,RECORD_CARD_EDGE=32,3
+local RECORD_CARD_CAP=72
+local TABLE_HEAD,TABLE_ROW=20,16
+local TABLE_COLS={
+	{key="deaths",label="DEATHS",width=56},
+	{key="level",label="LEVEL",width=48},
+	{key="last",label="LAST DEATH",width=112},
+	{key="pace",label="PLAYED PER DEATH",width=120},
+}
 local RECORD_CARD_INSET=28
 
 local LINE=14
+local CREST=14
 
 local function count(n,noun)
 	return("%d %s%s"):format(n,noun,n==1 and""or"s")
@@ -40,12 +49,21 @@ function A.aboutFacts()
 		unread[#unread+1]=key
 		return"-"
 	end
-	local credit=(A.windowCredit():gsub("^by%s+",""))
+	local who=A.authorCharacter()
+	local credits=nil
+	if who then
+		local crest=A.atlasEscape(A.factionAtlas(who.faction),CREST)
+		credits={{
+			name=(crest~=""and(crest.." ")or"")..who.name,
+			dim=type(who.note)=="string"and(" ("..who.note..")")or"",
+			class=who.class,
+		}}
+	end
 	local facts={
 		name=ADDON,
 		version=read("version",A.version),
 		rows={
-			{key="BY",value=credit,credits=A.authorCharacters()},
+			{key="BY",value=A.authorCredit()or"-",credits=credits},
 			{key="LICENSE",value=read("license",A.license)},
 			{key="WEBSITE",value=read("website",A.website)},
 		},
@@ -63,7 +81,7 @@ local function wrapped(text,room,measure)
 	local lines,line={},nil
 	for word in text:gmatch("%S+")do
 		local joined=line and line.." "..word or word
-		if line and A.textRoom(measure,joined)>room then
+		if line and A.measureText(measure,joined)>room then
 			lines[#lines+1]=line
 			line=word
 		else
@@ -76,7 +94,7 @@ end
 
 local function twoLines(text,room,measure)
 	local first,second=text:match("^(.-%.)%s+([^%.]+%.)$")
-	if first and A.textRoom(measure,first)<=room and A.textRoom(measure,second)<=room then
+	if first and A.measureText(measure,first)<=room and A.measureText(measure,second)<=room then
 		return first.."\n"..second,"split"
 	end
 	local lines=wrapped(text,room,measure)
@@ -214,8 +232,48 @@ function A.aboutRecords(records,stats)
 	return rows
 end
 
+local function deadlier(a,b)
+	if a.deaths~=b.deaths then
+		return a.deaths>b.deaths
+	end
+	if a.name~=b.name then
+		return a.name<b.name
+	end
+	return a.guid<b.guid
+end
+
+function A.aboutCharacters(records,stats)
+	local db=A.db()
+	local chars=db and type(db.chars)=="table"and db.chars or{}
+	local paces={}
+	for _,p in ipairs(stats and stats.pace and stats.pace.all or{})do
+		paces[p.guid]=p.seconds
+	end
+	local byGuid,rows={},{}
+	for _,rec in ipairs(records)do
+		local guid=A.str(rec.char)
+		if guid then
+			local row=byGuid[guid]
+			if not row then
+				local c=type(chars[guid])=="table"and chars[guid]or{}
+				row={guid=guid,name=A.charName(c)or"an unnamed character",class=A.str(c.class),deaths=0,
+					pace=paces[guid]}
+				byGuid[guid]=row
+				rows[#rows+1]=row
+			end
+			row.deaths=row.deaths+1
+			local at,id=A.num(rec.at),A.num(rec.id)or 0
+			if at and(row.at==nil or at>row.at or(at==row.at and id>row.id))then
+				row.at,row.id,row.level=at,id,A.num(rec.level)
+			end
+		end
+	end
+	table.sort(rows,deadlier)
+	return rows
+end
+
 local function text(parent,role,justify)
-	local held=A.text(parent,role or"body",nil,justify)
+	local held=A.roleText(parent,role or"body",nil,justify)
 	held:SetWordWrap(false)
 	return held
 end
@@ -227,6 +285,14 @@ end
 local function at(widget,half,x,y)
 	widget:ClearAllPoints()
 	widget:SetPoint("TOPLEFT",half,"TOPLEFT",x,-y)
+end
+
+local function setShown(region,show)
+	if show then
+		region:Show()
+	else
+		region:Hide()
+	end
 end
 
 local function closeCopyBox()
@@ -241,11 +307,6 @@ local function buildLeft(frame)
 	local half=CreateFrame("Frame",nil,frame)
 	half:SetPoint("TOPLEFT",frame,"TOPLEFT",0,0)
 	half:SetPoint("BOTTOMLEFT",frame,"BOTTOMLEFT",0,0)
-	half.rule=texture(half,"BORDER")
-	half.rule:SetColorTexture(A.color("hairline"))
-	half.rule:SetWidth(1)
-	half.rule:SetPoint("TOPRIGHT",half,"TOPRIGHT",0,-4)
-	half.rule:SetPoint("BOTTOMRIGHT",half,"BOTTOMRIGHT",0,12)
 
 	half.icon=texture(half)
 	half.icon:SetSize(ICON,ICON)
@@ -278,7 +339,7 @@ function A.buildRecordCard(parent)
 	card:SetHeight(RECORD_CARD_H)
 	card.ground=card:CreateTexture(nil,"BACKGROUND")
 	card.ground:SetAllPoints(card)
-	card.ground:SetColorTexture(A.color("recordGround"))
+	A.paint(card.ground,"recordGround")
 	card.edge=card:CreateTexture(nil,"BORDER")
 	card.edge:SetPoint("TOPLEFT",card,"TOPLEFT",0,0)
 	card.edge:SetPoint("BOTTOMLEFT",card,"BOTTOMLEFT",0,0)
@@ -293,7 +354,7 @@ function A.buildRecordCard(parent)
 	return card
 end
 
-function A.placeRecordCard(card,row,lit,host,x,y,width)
+function A.placeRecordCard(card,row,lit,host,x,y,width,height)
 	if not row or row.value==nil then
 		card.label:SetText("")
 		card.value:SetText("")
@@ -301,12 +362,18 @@ function A.placeRecordCard(card,row,lit,host,x,y,width)
 		card:Hide()
 		return false
 	end
-	card:SetWidth(width)
+	height=math.max(height or RECORD_CARD_H,RECORD_CARD_H)
+	card:SetSize(width,height)
+	local top=math.floor((height-RECORD_CARD_H)/2)
+	card.label:ClearAllPoints()
+	card.label:SetPoint("TOPLEFT",card,"TOPLEFT",10,-(top+4))
+	card.sub:ClearAllPoints()
+	card.sub:SetPoint("TOPLEFT",card,"TOPLEFT",10,-(top+18))
 	card:ClearAllPoints()
 	card:SetPoint("TOPLEFT",host,"TOPLEFT",x,-y)
-	card.edge:SetColorTexture(A.color(CARD_EDGES[row.key]or"recordStretch"))
+	A.paint(card.edge,CARD_EDGES[row.key]or"recordStretch")
 	card.label:SetText(row.label:upper())
-	card.label:SetTextColor(A.color(lit and"label"or"labelMuted"))
+	A.paint(card.label,lit and"label"or"labelMuted","text")
 	card.sub:SetText(row.sub or"")
 	card.value:SetText(row.value)
 	local inner=width-RECORD_CARD_INSET
@@ -324,11 +391,26 @@ local function buildRight(frame)
 	local half=CreateFrame("Frame",nil,frame)
 	half.body=frame
 	half.recordsHeading=text(half,"heading")
-	half.recordsHeading:SetText("Your records")
+	half.recordsHeading:SetText("YOUR RECORDS")
 	half.records={}
 	for i=1,RECORD_ROWS do
-		half.records[i]=A.buildRecordCard(half)
+		local card=A.buildRecordCard(half)
+		A.styleRole(card.value,"numberFigure")
+		half.records[i]=card
 	end
+	half.charHeading=text(half,"heading")
+	half.charHeading:SetText("BY CHARACTER")
+	half.charCols={char=text(half,"label")}
+	half.charCols.char:SetText("CHARACTER")
+	for _,col in ipairs(TABLE_COLS)do
+		half.charCols[col.key]=text(half,"label","RIGHT")
+		half.charCols[col.key]:SetText(col.label)
+	end
+	for _,fs in pairs(half.charCols)do
+		A.paint(fs,"labelMuted","text")
+	end
+	half.charRows={}
+	half.charMore=text(half,"note")
 	frame.right=half
 	return half
 end
@@ -358,7 +440,7 @@ local function paintCredits(half,row,credits,x,y)
 			row.lines[i]=line
 		end
 		line.name:SetText(held.name)
-		line.name:SetTextColor(A.classColor(held.class))
+		line.name:SetTextColor(A.classTint(held.class))
 		line.dim:SetText(held.dim or"")
 		line.dim:ClearAllPoints()
 		line.dim:SetPoint("LEFT",line.name,"RIGHT",0,0)
@@ -376,79 +458,184 @@ local function paintCredits(half,row,credits,x,y)
 	return drew,math.max(drew-1,0)*step
 end
 
-local function halves(host)
-	local width=A.num(host.pageW)or HOST_W
-	local left=math.floor(width/2)
-	return left,width-left
+local function pageSize(host)
+	return A.num(host.pageW)or HOST_W,A.num(host.pageH)or HOST_H
 end
 
-local function paintLeft(half,width)
-	half:SetWidth(width)
-	half.copyBox:SetWidth(width-PAD*2-8)
-	local facts=A.aboutFacts()
-	local inner=width-PAD*2
+local function paintHead(half,width,facts)
 	local y=PAD
 	at(half.icon,half,PAD,y)
 	half.name:SetText(facts.name)
 	at(half.name,half,PAD+ICON+GAP,y+8)
 	half.version:SetText(facts.version)
 	at(half.version,half,PAD+ICON+GAP,y+28)
-	y=y+ICON+GAP
-
-	local line,laid=A.aboutDescription(inner,half.description)
+	local nameW=math.max(A.measureText(half.name,facts.name),A.measureText(half.version,facts.version))
+	local descX=PAD+ICON+GAP+math.ceil(nameW)+FACT_GAP
+	local room=width-descX-PAD
+	local line,laid=A.aboutDescription(room,half.description)
 	if line then
 		half.description:SetText(line)
-		half.description:SetWidth(inner)
-		at(half.description,half,PAD,y)
+		half.description:SetWidth(room)
+		at(half.description,half,descX,y+10)
 		half.description:Show()
-		y=y+LINE*2+GAP
 	else
 		half.description:SetText("")
 		half.description:Hide()
 	end
+	return laid,y+math.max(ICON,10+LINE*2)+GAP
+end
 
+local function paintFacts(half,width,height,facts)
 	local creditLines=0
+	for _,held in ipairs(facts.rows)do
+		if type(held.credits)=="table"then
+			creditLines=math.max(creditLines,#held.credits)
+		end
+	end
+	local top=height-PAD-LINE-math.max(creditLines,1)*LINE
+	local x=PAD
 	for i,row in ipairs(half.rows)do
 		local held=facts.rows[i]
-		local rowH=FACT_ROW
 		row.key:SetText(held.key)
-		at(row.key,half,PAD,y+3)
+		at(row.key,half,x,top)
 		local value=held.value
+		local w=A.measureText(row.key,held.key)
 		if type(held.credits)=="table"and#held.credits>0 then
-			local grew
-			creditLines,grew=paintCredits(half,row,held.credits,PAD+KEY_COLUMN,y+3)
-			rowH=FACT_ROW+grew
+			creditLines=paintCredits(half,row,held.credits,x,top+LINE)
+			for _,line in ipairs(row.lines)do
+				if line.name:IsShown()then
+					w=math.max(w,A.measureText(line.name,line.name:GetText())+A.measureText(line.dim,line.dim:GetText()))
+				end
+			end
 		else
-			row.value:SetWidth(inner-KEY_COLUMN-(held.key=="WEBSITE"and 76 or 0))
-			row.value:SetText(held.key=="WEBSITE"and(value:gsub("^https?://",""))or value)
-			at(row.value,half,PAD+KEY_COLUMN,y+3)
+			local shown=held.key=="WEBSITE"and(value:gsub("^https?://",""))or value
+			row.value:SetText(shown)
+			at(row.value,half,x,top+LINE)
 			row.dim:SetText("")
 			row.dim:Hide()
+			if held.key=="WEBSITE"then
+				row.value:SetWidth(math.max(width-PAD-x-72-GAP,1))
+			else
+				w=math.max(w,A.measureText(row.value,shown))
+				row.value:SetWidth(math.ceil(w))
+			end
 		end
 		if held.key=="WEBSITE"then
 			half.copy:ClearAllPoints()
-			half.copy:SetPoint("RIGHT",half,"TOPRIGHT",-PAD,-(y+FACT_ROW/2))
+			half.copy:SetPoint("RIGHT",half,"TOPRIGHT",-PAD,-(top+LINE))
 			if value~="-"then
 				half.copy:Enable()
 			else
 				half.copy:Disable()
 			end
-			at(half.copyBox,half,PAD+6,y-1)
+			half.copyBox:SetWidth(math.max(width-PAD-x-8,1))
+			at(half.copyBox,half,x,top+LINE-4)
 		end
-		y=y+rowH
+		x=x+math.ceil(w)+FACT_GAP
 	end
-
-	half.bottom=y
-	return facts.unread,creditLines,laid
+	return facts.unread,creditLines,top
 end
 
-local function paintRight(half,records,stats,left,width)
+local function paintLeft(half,width,height)
+	half:SetWidth(width)
+	local facts=A.aboutFacts()
+	local laid,headBottom=paintHead(half,width,facts)
+	local unread,creditLines,footTop=paintFacts(half,width,height,facts)
+	half.bottom=footTop+LINE+math.max(creditLines,1)*LINE
+	half.headBottom,half.footTop=headBottom,footTop
+	return unread,creditLines,laid
+end
+
+local function recordsFit(half,shown,width)
+	local card=half.records[1]
+	for _,held in ipairs(shown)do
+		local need=A.measureText(card.label,held.label:upper())+A.measureText(card.value,held.value)+RECORD_CARD_INSET
+		if need>width then
+			return false
+		end
+	end
+	return true
+end
+
+local function paintCharTable(half,records,stats,width,top,bottom)
+	local rows=A.aboutCharacters(records,stats)
+	local room=math.floor((bottom-GAP-top-TABLE_HEAD-TABLE_ROW)/TABLE_ROW)
+	local fit=#rows<=room and#rows or math.max(room-1,0)
+	local show=#rows>0 and fit>0
+	setShown(half.charHeading,show)
+	for _,fs in pairs(half.charCols)do
+		setShown(fs,show)
+	end
+	local right,edges=PAD+width,{}
+	for i=#TABLE_COLS,1,-1 do
+		edges[i]=right
+		right=right-TABLE_COLS[i].width
+	end
+	local nameW=right-PAD-GAP
+	local drawn=0
+	if show then
+		at(half.charHeading,half,PAD,top)
+		local y=top+TABLE_HEAD
+		at(half.charCols.char,half,PAD,y)
+		half.charCols.char:SetWidth(nameW)
+		for i,col in ipairs(TABLE_COLS)do
+			local fs=half.charCols[col.key]
+			fs:ClearAllPoints()
+			fs:SetPoint("TOPRIGHT",half,"TOPLEFT",edges[i],-y)
+			fs:SetWidth(col.width-4)
+		end
+		for i=1,fit do
+			local row=rows[i]
+			local cells=half.charRows[i]
+			if not cells then
+				cells={char=text(half,"body")}
+				for _,col in ipairs(TABLE_COLS)do
+					cells[col.key]=text(half,"numberSmall","RIGHT")
+				end
+				half.charRows[i]=cells
+			end
+			local ry=y+i*TABLE_ROW
+			cells.char:SetText(row.name)
+			cells.char:SetTextColor(A.classTint(row.class))
+			at(cells.char,half,PAD,ry)
+			cells.char:SetWidth(nameW)
+			local figures={
+				deaths=tostring(row.deaths),
+				level=row.level and tostring(row.level)or"",
+				last=row.at and A.clockShort(row.at)or"",
+				pace=row.pace and A.shortSpan(row.pace)or"",
+			}
+			for c,col in ipairs(TABLE_COLS)do
+				local fs=cells[col.key]
+				fs:SetText(figures[col.key])
+				fs:ClearAllPoints()
+				fs:SetPoint("TOPRIGHT",half,"TOPLEFT",edges[c],-ry)
+				fs:SetWidth(col.width-4)
+			end
+			drawn=i
+		end
+	end
+	for i,cells in ipairs(half.charRows)do
+		for _,fs in pairs(cells)do
+			setShown(fs,i<=drawn)
+		end
+	end
+	local more=show and(#rows-fit)or 0
+	setShown(half.charMore,more>0)
+	if more>0 then
+		half.charMore:SetText(("and %d more"):format(more))
+		at(half.charMore,half,PAD,top+TABLE_HEAD+(fit+1)*TABLE_ROW)
+	end
+	return drawn,more
+end
+
+local function paintRight(half,records,stats,width,top,bottom)
 	local frame=half.body
 	half:ClearAllPoints()
-	half:SetPoint("TOPLEFT",frame,"TOPLEFT",left,0)
+	half:SetPoint("TOPLEFT",frame,"TOPLEFT",0,0)
 	half:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",0,0)
 	local inner=width-PAD*2
-	local y=PAD
+	local y=top
 	at(half.recordsHeading,half,PAD,y)
 	y=y+20
 	local rows=A.aboutRecords(records,stats)
@@ -458,18 +645,25 @@ local function paintRight(half,records,stats,left,width)
 			shown[#shown+1]=held
 		end
 	end
+	local halfW=math.floor((inner-GAP)/2)
+	local cols=(#shown>0 and recordsFit(half,shown,halfW))and 2 or 1
+	local lines=math.max(math.ceil(#shown/cols),1)
+	local cardW=cols==2 and halfW or inner
+	local cardH=math.floor((bottom-GAP-y-(lines-1)*GAP)/lines)
+	cardH=math.max(math.min(cardH,RECORD_CARD_CAP),RECORD_CARD_H)
 	for i,card in ipairs(half.records)do
-		if A.placeRecordCard(card,shown[i],i==1,half,PAD,y,inner)then
-			y=y+RECORD_ROW
-		end
+		local col,line=(i-1)%cols,math.floor((i-1)/cols)
+		A.placeRecordCard(card,shown[i],i==1,half,PAD+col*(cardW+GAP),y+line*(cardH+GAP),cardW,cardH)
 	end
 	if#shown>0 then
 		half.recordsHeading:Show()
 	else
 		half.recordsHeading:Hide()
 	end
-	half.bottom=y
-	return rows
+	half.bottom=y+lines*(cardH+GAP)
+	half.columns=#shown>0 and cols or nil
+	local charRows,charMore=paintCharTable(half,records,stats,inner,half.bottom,bottom)
+	return rows,half.columns,charRows,charMore
 end
 
 function A.paintAboutPage(host)
@@ -483,22 +677,23 @@ function A.paintAboutPage(host)
 	end
 	local records=counted()
 	local stats=A.stats(records)
-	local leftW,rightW=halves(about.host)
+	local width,height=pageSize(about.host)
 
 	local leftOk,unread,credits,laid=false,nil,nil,nil
 	if about.left then
-		local ok,a,b,c=pcall(paintLeft,about.left,leftW)
+		local ok,a,b,c=pcall(paintLeft,about.left,width,height)
 		if ok then
 			leftOk,unread,credits,laid=true,a,b,c
 		else
 			A.drop("paint:about/left",a)
 		end
 	end
-	local rightOk,rows=false,nil
+	local rightOk,rows,cols,charRows,charMore=false,nil,nil,nil,nil
 	if about.right then
-		local ok,res=pcall(paintRight,about.right,records,stats,leftW,rightW)
+		local left=about.left or{}
+		local ok,res,c,cr,cm=pcall(paintRight,about.right,records,stats,width,left.headBottom or 68,left.footTop or(height-56))
 		if ok then
-			rightOk,rows=true,res
+			rightOk,rows,cols,charRows,charMore=true,res,c,cr,cm
 		else
 			A.drop("paint:about/right",res)
 		end
@@ -518,6 +713,9 @@ function A.paintAboutPage(host)
 		credits=credits,
 		unread=leftOk and unread~=""and unread or nil,
 		desc=laid,
+		recordCols=cols,
+		byCharRows=charRows,
+		byCharMore=charMore,
 	},"data")
 	return leftOk or rightOk
 end

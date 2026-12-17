@@ -1,4 +1,4 @@
-<!-- DeathHistory 0.40.4
+<!-- DeathHistory 0.53.2
      Author:  Xenu-Sentinels
      Project: wow-death-history
               https://github.com/xenulive/wow-death-history
@@ -6,5 +6,8 @@
 <Bindings>
     <Binding name="DEATHHISTORY_TOGGLE" category="BINDING_HEADER_DEATHHISTORY">
         DeathHistory_Toggle()
+    </Binding>
+    <Binding name="DEATHHISTORY_LAST" category="BINDING_HEADER_DEATHHISTORY">
+        DeathHistory_OpenLast()
     </Binding>
 </Bindings>

@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -6,8 +6,7 @@
 local _,A=...
 
 local CUES={
-	newBest={kit="UI_EPICLOOT_TOAST",setting="soundBest",
-		label="Sound when a death sets a best or a milestone"},
+	newBest={kit="UI_EPICLOOT_TOAST",setting="soundBest"},
 	saved={kit="UI_BNET_TOAST",setting="soundSaved",label="Sound when a death is recorded"},
 }
 local ORDER={"newBest","saved"}
@@ -34,7 +33,11 @@ end
 
 function A.soundLabel(kind)
 	local cue=CUES[kind]
-	return cue and cue.label or nil
+	if cue==nil then
+		return nil
+	end
+	local _,tip=A.settingText(cue.setting)
+	return tip or cue.label
 end
 
 function A.soundEnabled(kind)

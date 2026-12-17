@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -9,21 +9,25 @@ local USAGE={
 	"/dh window journal <deaths||instances||stats||causes||charts||about||settings>  opens the journal on that tab with the newest death selected, causes and charts the Stats tab at that page",
 	"/dh window journal settings foot  opens the Settings tab with its settings column scrolled to its foot",
 	"/dh window journal instances boss  opens the Instances tab on its first card, narrowed to its first boss line",
-	"/dh window look scale <70-150>||large <on||off>||clock <game||24||12>  sets the journal's scale, Large text or clock in the sandbox's copy, refused outside the sandbox",
+	"/dh window look scale <70-150>||large <on||off>||toast <on||off>||clock <game||24||12>||theme <blizzard||flat>||dense <on||off>||types <standard||colorblind>||toastclick <open||dismiss>  sets the journal's scale, Large text, toast, clock, look, Dense rows, death type colors or the toast's right click in the sandbox's copy, refused outside the sandbox",
 	"/dh window toast  shows the toast for the newest death",
+	"/dh window toast click <left||right>  runs the toast's release script with that button and prints what it did",
 	"/dh window tooltip  raises the sample tooltip for the newest death's killer at the screen's center",
 	"/dh window recap  opens the journal on the newest death and raises its Recap line's tooltip",
-	"/dh window map <points||heat>  opens the world map on the map holding the most deaths, drawing that layer",
-	"/dh window addons  opens the game's AddOns list with its search box empty",
+	"/dh window map <points||heat||both> [dot||skull||grave||cross]  opens the world map on the map holding the most deaths, drawing that layer, points in that marker",
+	"/dh window addons  opens the game's AddOns list with its search box empty, scrolled to DeathHistory's row",
+	"/dh window minimap tip  raises the minimap button's tooltip as the pointer over the button does",
 	"/dh window key <down||up||home||end||pageup||pagedown||enter>  presses that key on the open journal through its own key handler",
 	"/dh window hover <row||off>  lights that list row as the pointer over it does, or lets it go",
 	"/dh window link <last||search <text>>  clicks the newest death's link, or a search link, through the game's link click",
+	"/dh window match  opens the journal on the newest saved battleground, arena or world PvP death and clicks its Match line where one draws",
 	"/dh window chat <n||stored>  prints the addon's lines in chat window n for this session, storing nothing, or lets the stored choice route",
 	"/dh window bindings  opens the game's key bindings page at DeathHistory's section",
 	"/dh window menu <char||close>  opens the journal's Character menu as a click on it does, or closes it",
-	"/dh window close  hides the journal with its Recap tooltip, the toast, the sample tooltip and an AddOns list window addons opened, and the map draws its settings' layers again",
-	"/dh window rect <surface>  where a view sits in screen pixels: journal, detail, recap, toast, tooltip, map, settings, minimap or addons",
+	"/dh window close  hides the journal with its Recap tooltip, the toast, the sample tooltip, the minimap button's tooltip and an AddOns list window addons opened, and the map draws its settings' layers and marker again",
+	"/dh window rect <surface>  where a view sits in screen pixels: journal, detail, recap, toast, tooltip, map, settings, minimap, minimaptip or addons",
 	"/dh window size <width> <height>  sizes the journal for this session, held to its smallest size and the screen, and stores nothing",
+	"/dh window size stored  drops this session's size and puts the journal back at its stored size, storing nothing",
 	"/dh window size default  removes the stored size and puts the journal back at its default size",
 }
 
@@ -43,9 +47,10 @@ local RECT_SURFACES={
 	map=function()return type(WorldMapFrame)=="table"and WorldMapFrame or nil end,
 	settings=function()return type(SettingsPanel)=="table"and SettingsPanel or nil end,
 	minimap=function()return A.minimapButtonFrame()end,
+	minimaptip=function()return A.minimapTipShown()end,
 	addons=function()return type(AddonList)=="table"and AddonList or nil end,
 }
-local RECT_ORDER={"journal","detail","recap","toast","tooltip","map","settings","minimap","addons"}
+local RECT_ORDER={"journal","detail","recap","toast","tooltip","map","settings","minimap","minimaptip","addons"}
 
 local function frameFigure(frame,getter)
 	local fn=frame[getter]
@@ -112,9 +117,13 @@ local function reportWindowRect(which)
 		rect.width,rect.height))
 end
 
-local function openMap(layer)
-	if layer~="points"and layer~="heat"then
-		usage("/dh window map takes points or heat")
+local LAYER_WORDS={points="points",heat="heatmap",both="points over the heatmap"}
+
+local function openMap(arg)
+	local layer,marker=(arg or""):match("^(%S*)%s*(.-)%s*$")
+	marker=marker~=""and marker or nil
+	if not LAYER_WORDS[layer]or(marker and(layer=="heat"or not A.isMapMarker(marker)))then
+		usage("/dh window map takes points, heat or both, and after points or both dot, skull, grave or cross")
 		return
 	end
 	local mapID=A.busiestMap()
@@ -128,7 +137,7 @@ local function openMap(layer)
 		A.say("window map: the game offers no C_Map.OpenWorldMap, so no map was opened")
 		return
 	end
-	A.holdMapLayer(layer)
+	A.holdMapLayer(layer,marker)
 	local ok,err=pcall(open,mapID)
 	if not ok then
 		A.holdMapLayer(nil)
@@ -137,10 +146,42 @@ local function openMap(layer)
 	end
 	A.attachMap()
 	A.redrawMap()
-	A.say(("window map: map %d, %s"):format(mapID,layer=="heat"and"heatmap"or"points"))
+	A.say(("window map: map %d, %s%s"):format(mapID,LAYER_WORDS[layer],marker and(", "..marker)or""))
 end
 
 local openedAddons=false
+
+local function scrollToDeathHistory(list)
+	local box=list.ScrollBox
+	if type(box)~="table"or type(box.ScrollToElementDataByPredicate)~="function"then
+		return nil,"no AddonList.ScrollBox:ScrollToElementDataByPredicate"
+	end
+	local info=C_AddOns and C_AddOns.GetAddOnInfo
+	if type(info)~="function"then
+		return nil,"no C_AddOns.GetAddOnInfo"
+	end
+	local matched,count={},0
+	local function isDeathHistory(node)
+		local data=type(node)=="table"and type(node.GetData)=="function"and node:GetData()or nil
+		local index=type(data)=="table"and data.addonIndex or nil
+		if type(index)~="number"or info(index)~="DeathHistory"then
+			return false
+		end
+		if not matched[node]then
+			matched[node]=true
+			count=count+1
+		end
+		return true
+	end
+	local ok,err=pcall(box.ScrollToElementDataByPredicate,box,isDeathHistory)
+	if not ok then
+		return nil,A.errorText(err)
+	end
+	if count==0 then
+		return nil,"no DeathHistory row in the list"
+	end
+	return count
+end
 
 local function openAddons()
 	local list=AddonList
@@ -156,8 +197,11 @@ local function openAddons()
 		return
 	end
 	openedAddons=true
-	A.say(cleared and"window addons: the AddOns list, search box emptied"
-		or"window addons: the AddOns list, no search box found to empty")
+	local rows,why=scrollToDeathHistory(list)
+	A.trace("addons",{source="window",inView=rows~=nil,n=rows or 0,reason=why},"data")
+	A.say(("window addons: the AddOns list, %s, %s"):format(
+		cleared and"search box emptied"or"no search box found to empty",
+		rows and"DeathHistory in view"or("DeathHistory not brought into view: "..why)))
 end
 
 local function closeAddons()
@@ -175,15 +219,16 @@ end
 
 local function sizeJournal(arg)
 	local width,height
-	if arg~="default"then
+	local stored=arg=="stored"
+	if arg~="default"and not stored then
 		width,height=(arg or""):match("^(%d+)%s+(%d+)$")
 		width,height=tonumber(width),tonumber(height)
 		if not(width and height)then
-			usage("window size takes a width and a height in whole units, or default")
+			usage("window size takes a width and a height in whole units, stored or default")
 			return
 		end
 	end
-	local w,h,rows=A.sizeJournal(width,height)
+	local w,h,rows=A.sizeJournal(width,height,stored)
 	if not w then
 		A.say("window size: the journal could not be built or sized")
 		return
@@ -203,11 +248,30 @@ local function setLook(arg)
 	elseif key=="large"and(value=="on"or value=="off")then
 		A.changeSetting("largeText",value=="on")
 		A.say(("window look: large text %s"):format(value))
+	elseif key=="toast"and(value=="on"or value=="off")then
+		A.changeSetting("toast",value=="on")
+		A.say(("window look: toast %s"):format(value))
 	elseif key=="clock"and(value=="game"or value=="24"or value=="12")then
 		A.setClock(value)
 		A.say(("window look: clock %s"):format(A.clockSetting()))
+	elseif key=="theme"and(value=="blizzard"or value=="flat")then
+		A.keepLook()
+		A.chooseTheme(value,"typed")
+		A.say(("window look: theme %s"):format(A.theme()))
+	elseif key=="dense"and(value=="on"or value=="off")then
+		A.keepLook()
+		A.chooseDenseRows(value=="on","typed")
+		A.say(("window look: dense rows %s"):format(A.denseRows()and"on"or"off"))
+	elseif key=="types"and(value=="standard"or value=="colorblind")then
+		A.keepLook()
+		A.setTypePalette(value,"typed")
+		A.say(("window look: death type colors %s"):format(A.typePalette()))
+	elseif key=="toastclick"and(value=="open"or value=="dismiss")then
+		A.changeSetting("toastRightClick",value)
+		A.say(("window look: toast right click %s"):format(A.setting("toastRightClick")))
 	else
-		usage("window look takes scale <70-150>, large <on|off> or clock <game|24|12>")
+		usage("window look takes scale <70-150>, large <on|off>, toast <on|off>, clock <game|24|12>, "
+			.."theme <blizzard|flat>, dense <on|off>, types <standard|colorblind> or toastclick <open|dismiss>")
 	end
 end
 
@@ -284,6 +348,37 @@ local function clickLink(arg)
 	A.say(ok and("window link: %s clicked"):format(kind)or("window link: %s"):format(why))
 end
 
+local function clickMatch()
+	if A.sandboxed()then
+		A.say("window match: the sandbox is up, so the journal asks PvPHistory nothing. /dh debug sandbox off ends the sandbox")
+		return
+	end
+	local db=A.savedDB()
+	local deaths=db and type(db.deaths)=="table"and db.deaths or{}
+	local rec
+	for i=#deaths,1,-1 do
+		if A.pvpAsks(deaths[i])then
+			rec=deaths[i]
+			break
+		end
+	end
+	if not rec then
+		A.say("window match: no battleground, arena or world PvP death to open")
+		return
+	end
+	if not A.openJournal(rec)then
+		A.say("window match: the journal could not be built")
+		return
+	end
+	local hit=A.journalMatchHit()
+	if hit then
+		hit:Click()
+		A.say(("window match: death #%d's Match line clicked"):format(rec.id))
+	else
+		A.say(("window match: death #%d draws no Match line"):format(rec.id))
+	end
+end
+
 local function holdChat(arg)
 	if arg=="stored"then
 		A.holdChatWindow(nil)
@@ -304,8 +399,8 @@ end
 
 local function closeCharMenu()
 	local menu=A.journalCharMenu()
-	if menu and menu:IsMenuOpen()then
-		menu:CloseMenu()
+	if menu and menu.panel:IsShown()then
+		menu.closeDropdown()
 	end
 end
 
@@ -324,7 +419,7 @@ local function openCharMenu(arg)
 		A.say("window menu: closed")
 		return
 	end
-	menu:OpenMenu()
+	menu.openDropdown()
 	A.say("window menu: the Character menu is open")
 end
 
@@ -396,12 +491,15 @@ function A.windowWord(rest)
 	local word,arg=rest:match("^(%S*)%s*(.-)$")
 	arg=arg~=""and arg or nil
 	A.panelWordTyped(word)
-	if word=="journal"and arg=="settings foot"then
-		if A.openJournal(nil,"settings")then
-			local offset,range=A.settingsScrollTo("foot")
-			A.say(("window journal: settings scrolled %d of %d"):format(offset or 0,range or 0))
+	if word=="journal"and arg and(arg=="settings"or arg:sub(1,9)=="settings ")then
+		local pageWord=arg:sub(10)
+		local ok,why=A.openSettingsPage(pageWord~=""and pageWord or nil)
+		if ok then
+			local offset,range=A.settingsScrollTo("top")
+			A.say(("window journal: settings page %s, scrolled %d of %d"):format(
+				pageWord~=""and pageWord or"held",offset or 0,range or 0))
 		else
-			usage("window journal: the journal could not be built")
+			usage("window journal: "..why)
 		end
 	elseif word=="journal"and arg=="instances boss"then
 		local inst,boss
@@ -419,6 +517,19 @@ function A.windowWord(rest)
 		if not A.openJournal(nil,arg)then
 			usage(arg and("window journal: %q is no tab, or the journal could not be built"):format(arg)
 				or"window journal takes deaths, instances, stats, causes, charts, about or settings")
+		end
+	elseif word=="toast"and arg~=nil and arg:match("^click")then
+		local which=arg:match("^click%s+(%S+)$")
+		local button=(which=="left"and"LeftButton")or(which=="right"and"RightButton")or nil
+		if not button then
+			usage("window toast click takes left or right")
+		else
+			local clicked,action=A.toastClick(button)
+			if clicked then
+				A.say(("window toast click: %s %s"):format(clicked,action))
+			else
+				A.say("window toast click: no toast shown")
+			end
 		end
 	elseif word=="toast"then
 		local rec=A.last()
@@ -445,12 +556,19 @@ function A.windowWord(rest)
 		openMap(arg)
 	elseif word=="addons"then
 		openAddons()
+	elseif word=="minimap"and arg=="tip"then
+		local n=A.minimapTipRaise()
+		A.say(n and("window minimap: tip shown, %d lines"):format(n)or"window minimap: no button")
+	elseif word=="minimap"then
+		usage("window minimap takes tip")
 	elseif word=="key"then
 		pressKey(arg)
 	elseif word=="hover"then
 		hoverRow(arg)
 	elseif word=="link"then
 		clickLink(arg)
+	elseif word=="match"then
+		clickMatch()
 	elseif word=="chat"then
 		holdChat(arg)
 	elseif word=="bindings"then
@@ -463,6 +581,7 @@ function A.windowWord(rest)
 		A.closeJournal()
 		A.dropToast()
 		A.tooltipSampleHide()
+		A.minimapTipHide()
 		closeAddons()
 		A.holdMapLayer(nil)
 		A.redrawMap()
@@ -471,7 +590,7 @@ function A.windowWord(rest)
 	elseif word=="size"then
 		sizeJournal(arg)
 	else
-		usage(word==""and"/dh window takes journal, recap, toast, tooltip, map, addons, key, hover, link, chat, bindings, menu, close, rect or size"
+		usage(word==""and"/dh window takes journal, recap, toast, tooltip, map, addons, minimap, key, hover, link, match, chat, bindings, menu, close, rect or size"
 			or("unknown window word %q"):format(word))
 	end
 end

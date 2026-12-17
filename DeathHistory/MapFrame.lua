@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -37,30 +37,28 @@ local Pin=DeathHistoryMapPinMixin
 function Pin:OnLoad()
 	call(self,"SetScalingLimits",1,1,1)
 	call(self,"UseFrameLevelType",PIN_LEVEL)
-	local edge=call(self,"CreateTexture",nil,"BACKGROUND")
-	call(edge,"SetAllPoints",self)
-	call(edge,"SetColorTexture",A.color("mapEdge"))
-	local fill=call(self,"CreateTexture",nil,"ARTWORK")
-	call(fill,"SetPoint","TOPLEFT",self,"TOPLEFT",1,-1)
-	call(fill,"SetPoint","BOTTOMRIGHT",self,"BOTTOMRIGHT",-1,1)
-	self.fill=fill
+	local marker=call(self,"CreateTexture",nil,"ARTWORK")
+	call(marker,"SetAllPoints",self)
+	self.marker=marker
 end
 
 function Pin:OnAcquired(drawn)
 	self.rec=drawn.rec
-	call(self.fill,"SetColorTexture",A.typeColor(A.classify(drawn.rec)))
+	call(self.marker,"SetTexture",A.mapMarker())
+	call(self.marker,"SetVertexColor",A.mapMarkerColor(drawn.rec))
 	call(self,"SetPosition",drawn.x,drawn.y)
 end
 
 local function showCard(pin)
 	local first,place,back=A.toastLines(pin.rec)
 	call(GameTooltip,"SetOwner",pin,"ANCHOR_RIGHT")
+	A.styleTooltip(GameTooltip)
 	call(GameTooltip,"SetText",first)
-	call(GameTooltip,"AddLine",place,1,1,1)
-	call(GameTooltip,"AddLine",back,1,1,1)
+	call(GameTooltip,"AddLine",place,A.rgb("text"))
+	call(GameTooltip,"AddLine",back,A.rgb("text"))
 	local when=A.shortTime(pin.rec)
 	if when then
-		call(GameTooltip,"AddLine",when,0.7,0.7,0.7)
+		call(GameTooltip,"AddLine",when,A.rgb("dim"))
 	end
 	call(GameTooltip,"Show")
 end
@@ -73,7 +71,7 @@ function Pin:OnMouseEnter()
 end
 
 function Pin:OnMouseLeave()
-	local ok,err=pcall(call,GameTooltip,"Hide")
+	local ok,err=pcall(A.hideOwnedTooltip,self)
 	if not ok then
 		A.drop("card:map",err)
 	end
@@ -109,6 +107,7 @@ function Heat:OnLoad()
 	call(self,"SetIgnoreGlobalPinScale",true)
 	call(self,"UseFrameLevelType",HEAT_LEVEL)
 	call(self,"EnableMouse",false)
+	call(self,"SetClipsChildren",true)
 	self.cells={}
 end
 
@@ -126,13 +125,15 @@ function Heat:OnAcquired(cells)
 		local tex=self.cells[i]
 		if not tex then
 			tex=call(self,"CreateTexture",nil,"ARTWORK")
+			call(tex,"SetTexture",A.HEAT_BLOB_TEXTURE)
+			call(tex,"SetBlendMode","BLEND")
 			self.cells[i]=tex
 		end
-		local r,g,b=A.color("heatCell")
-		call(tex,"SetColorTexture",r,g,b,c.alpha)
-		call(tex,"SetSize",cw,ch)
+		call(tex,"SetVertexColor",c.r,c.g,c.b)
+		call(tex,"SetAlpha",c.alpha)
+		call(tex,"SetSize",cw*3,ch*3)
 		call(tex,"ClearAllPoints")
-		call(tex,"SetPoint","TOPLEFT",self,"TOPLEFT",c.col*cw,-c.row*ch)
+		call(tex,"SetPoint","CENTER",self,"TOPLEFT",(c.col+0.5)*cw,-(c.row+0.5)*ch)
 		call(tex,"Show")
 	end
 	for i=#cells+1,#self.cells do
@@ -168,14 +169,13 @@ local function draw(p)
 		return
 	end
 	local drawn=A.mapDeaths((call(map,"GetMapID")))
-	if heat then
-		if#drawn>0 then
-			call(map,"AcquirePin",HEAT,A.heatCells(drawn))
-		end
-		return
+	if heat and#drawn>0 then
+		call(map,"AcquirePin",HEAT,A.heatCells(drawn))
 	end
-	for _,d in ipairs(drawn)do
-		call(map,"AcquirePin",PIN,d)
+	if points then
+		for _,d in ipairs(drawn)do
+			call(map,"AcquirePin",PIN,d)
+		end
 	end
 end
 
@@ -212,7 +212,7 @@ local function checkbox(f,key,label,top)
 	call(box,"SetScript","OnClick",onToggle)
 	local text=call(f,"CreateFontString",nil,"OVERLAY")
 	call(text,"SetFontObject",A.font("body"))
-	call(text,"SetTextColor",A.color("text"))
+	call(text,"SetTextColor",A.rgb("text"))
 	call(text,"SetPoint","LEFT",box,"RIGHT",2,0)
 	call(text,"SetText",label)
 	return box

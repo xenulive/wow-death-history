@@ -1,17 +1,93 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
 -- License: MIT, see LICENSE
 local _,A=...
 
-local keys={combat=false,enabled=false,propagating=nil,frame=nil,restoreQueued=false}
+local keys={combat=false,enabled=false,propagating=nil,frame=nil,restoreQueued=false,hintForm=nil,
+	hintPhrases=nil}
 
 local HANDLED={
 	UP="move",DOWN="move",HOME="move",END="move",
 	PAGEUP="page",PAGEDOWN="page",
 	ENTER="open",
 }
+
+local HINTS={
+	deaths={
+		arrows={"\226\134\145 \226\134\147 move","Home End first last","PgUp PgDn page","Enter type killer",
+			"Esc close"},
+		words={"Up Down move","Home End first last","PgUp PgDn page","Enter type killer","Esc close"},
+	},
+	instances={
+		arrows={"\226\134\145 \226\134\147 move","PgUp PgDn card","Enter open in Deaths","Esc close"},
+		words={"Up Down move","PgUp PgDn card","Enter open in Deaths","Esc close"},
+	},
+}
+local SEPARATOR={arrows=" \194\183 ",words=", "}
+local HINT_ROLE="rowClock"
+local HINT_GAP,HINT_SIDE,HINT_RISE=12,14,10
+
+function A.keyHintText(tab,phrases)
+	local hint=HINTS[tab]
+	if hint==nil then
+		return nil
+	end
+	local form=A.fontShipped(HINT_ROLE)and"arrows"or"words"
+	local list=hint[form]
+	return table.concat(list,SEPARATOR[form],1,math.min(phrases or#list,#list)),form,#list
+end
+
+local function drawnWidth(fs)
+	if type(fs)~="table"or not fs:IsShown()then
+		return 0
+	end
+	return fs:GetStringWidth()or 0
+end
+
+local function fullWidth(fs)
+	local measure=fs.GetUnboundedStringWidth or fs.GetStringWidth
+	local ok,w=pcall(measure,fs)
+	return ok and type(w)=="number"and w or 0
+end
+
+local function paintHint(frame,walk,tab)
+	local hint=frame.keyHint
+	if hint==nil then
+		hint=A.roleText(frame,HINT_ROLE,"OVERLAY","RIGHT")
+		hint:SetWordWrap(false)
+		frame.keyHint=hint
+	end
+	local text,form,phrases=A.keyHintText(tab)
+	if text==nil or walk==nil or#walk==0 then
+		keys.hintForm,keys.hintPhrases=nil,nil
+		hint:Hide()
+		return
+	end
+	A.styleRole(hint,HINT_ROLE)
+	local left=tab=="deaths"and drawnWidth(frame.sortLine)or 0
+	local right=drawnWidth(frame.footer)
+	local room=frame:GetWidth()-2*HINT_SIDE-left-right-(left>0 and HINT_GAP or 0)-HINT_GAP
+	local kept=phrases
+	hint:SetText(text)
+	while kept>0 and fullWidth(hint)>room do
+		kept=kept-1
+		hint:SetText((A.keyHintText(tab,kept)))
+	end
+	keys.hintPhrases=kept
+	if kept==0 then
+		keys.hintForm=nil
+		hint:SetText("")
+		hint:Hide()
+		return
+	end
+	keys.hintForm=form
+	hint:ClearAllPoints()
+	hint:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",-(HINT_SIDE+right+HINT_GAP),HINT_RISE+A.footBand())
+	hint:SetWidth(math.max(room,1))
+	hint:Show()
+end
 
 local function inCombat()
 	return keys.combat or(type(InCombatLockdown)=="function"and InCombatLockdown()==true)
@@ -69,7 +145,8 @@ local function sync(frame,active,reason)
 	end
 	if active~=keys.enabled and pcall(frame.EnableKeyboard,frame,active)then
 		keys.enabled=active
-		A.trace("keyboard",{state=active and"on"or"off",reason=active and"none"or reason},"data")
+		A.trace("keyboard",{state=active and"on"or"off",reason=active and"none"or reason,
+			hint=keys.hintForm,phrases=keys.hintPhrases},"data")
 	end
 	if active and keys.propagating~=true and not keys.restoreQueued then
 		propagate(frame,true)
@@ -159,7 +236,8 @@ function A.paintJournalKeys(frame)
 		frame.keysWired=true
 		frame:SetScript("OnKeyDown",onKeyDown)
 	end
-	local walk=walkOf(api)
+	local walk,tab=walkOf(api)
+	paintHint(frame,walk,tab)
 	if walk==nil then
 		sync(frame,false,"tab")
 	elseif api.view.editing~=nil then

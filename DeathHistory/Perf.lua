@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -18,26 +18,6 @@ local COUNTS={
 	{key="over500",metric="CountTimeOver500Ms",ms=500},
 	{key="over1000",metric="CountTimeOver1000Ms",ms=1000},
 }
-
-function A.unitFigure(value)
-	if type(value)~="number"or value~=value or value==math.huge or value==-math.huge then
-		return nil
-	end
-	local scaled=value*100
-	if scaled==math.huge or scaled==-math.huge then
-		return nil
-	end
-	local rounded
-	if scaled<0 then
-		rounded=-math.floor(-scaled+0.5)/100
-	else
-		rounded=math.floor(scaled+0.5)/100
-	end
-	if rounded==0 then
-		return 0
-	end
-	return rounded
-end
 
 local function profiler()
 	local api=C_AddOnProfiler

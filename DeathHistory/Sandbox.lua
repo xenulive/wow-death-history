@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -26,6 +26,8 @@ local REPAINTS={
 	{"journal","journalReplaced"},
 	{"map","redrawMap"},
 	{"broker","brokerRefresh"},
+	{"look","restoreLook"},
+	{"palette","repaintPalette"},
 }
 
 function A.storeReplaced()

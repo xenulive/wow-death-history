@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -8,6 +8,14 @@ local ADDON,A=...
 A.SCHEMA=1
 
 A.ICON_TEXTURE="Interface\\AddOns\\DeathHistory\\Media\\Icon.tga"
+
+A.MARKER_TEXTURES={
+	dot="Interface\\AddOns\\DeathHistory\\Media\\MarkerDot.tga",
+	skull="Interface\\AddOns\\DeathHistory\\Media\\MarkerSkull.tga",
+	grave="Interface\\AddOns\\DeathHistory\\Media\\MarkerGrave.tga",
+	cross="Interface\\AddOns\\DeathHistory\\Media\\MarkerCross.tga",
+}
+A.HEAT_BLOB_TEXTURE="Interface\\AddOns\\DeathHistory\\Media\\HeatBlob.tga"
 
 local function readField(field)
 	local api=C_AddOns and C_AddOns.GetAddOnMetadata
@@ -24,25 +32,6 @@ end
 A.version=readField("Version")
 
 A.TAGLINE="Every death, every killer, every corpse run, remembered."
-
-local AUTHOR_CHARACTERS={
-	{name="Xenu",dim="-Sentinels",class="WARLOCK"},
-	{name="Xenu Live",dim=" Normal",class="WARLOCK"},
-	{name="Xenu Dead",dim=" Normal",class="WARLOCK"},
-}
-local TITLE_CREDIT="by "..AUTHOR_CHARACTERS[1].name..AUTHOR_CHARACTERS[1].dim
-
-function A.windowCredit()
-	return TITLE_CREDIT
-end
-
-function A.authorCharacters()
-	local out={}
-	for i,held in ipairs(AUTHOR_CHARACTERS)do
-		out[i]={name=held.name,dim=held.dim,class=held.class}
-	end
-	return out
-end
 
 A.license=readField("X-License")
 A.website=readField("X-Website")
@@ -173,6 +162,7 @@ A.on("ADDON_LOADED",function(loaded)
 		end
 	end
 	A.store,A.charStore=db,char
+	A.syncLargeText()
 	local chars=0
 	if type(db.chars)=="table"then
 		for _ in pairs(db.chars)do

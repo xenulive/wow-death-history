@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -236,13 +236,12 @@ local function fill(roll,rec,kind)
 end
 
 local function authorChar()
-	local list=type(A.authorCharacters)=="function"and A.authorCharacters()or{}
-	for _,held in ipairs(list)do
-		if type(held.dim)=="string"and held.dim:sub(1,1)==" "and type(held.name)=="string"then
-			return held.name:match("^(%S+)"),held.name:match("^%S+%s+(.+)$"),held.class
-		end
+	local config=type(A.UI_CONFIG)=="table"and A.UI_CONFIG or{}
+	local held=type(config.author)=="table"and config.author.forever or nil
+	if type(held)~="table"or type(held.name)~="string"then
+		return nil
 	end
-	return nil
+	return held.name:match("^(%S+)"),held.name:match("^%S+%s+(.+)$"),held.class
 end
 
 function A.fixtureDeaths()

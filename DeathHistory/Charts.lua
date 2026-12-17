@@ -1,4 +1,4 @@
--- DeathHistory 0.40.4
+-- DeathHistory 0.53.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -9,12 +9,24 @@ local charts
 
 local TILE_COUNT,WEEK_BARS,CHARACTER_ROWS=4,52,6
 
-local GAP,FALLBACK_WIDTH=8,600
+local GAP,FALLBACK_WIDTH,FALLBACK_HEIGHT=8,600,376
+local DAY_SPAN=59
+local CARD_FALLBACK_H=32
 local HEADLINES={killer=1,zone=2,day=3}
 
 local TILE_H,WEEK_CHART,WEEK_MIN,WEEK_GAP,WEEK_BAR_MAX,WEEK_LABEL=36,64,10,2,14,60
 
-local CHAR_ROW,CHAR_BAR,CHAR_NAME,CHAR_COUNT,TYPE_BAR=14,8,90,28,10
+local TICK_H=3
+local BAR_MIN=TICK_H+1
+
+function A.chartBarHeight(track,n,most)
+	if n>0 then
+		return math.max(math.floor(track*n/most+0.5),BAR_MIN),false
+	end
+	return TICK_H,true
+end
+
+local CHAR_ROW,CHAR_BAR,CHAR_NAME,CHAR_COUNT,TYPE_BAR,CHAR_TRACK_MIN=14,8,90,28,10,40
 
 local LINE=14
 
@@ -84,17 +96,6 @@ function A.chartsCharName(guid)
 	return A.charName(c)or"an unnamed character"
 end
 
-function A.textRoom(measure,text)
-	if type(measure)=="table"and type(measure.GetStringWidth)=="function"then
-		measure:SetText(text)
-		local ok,w=pcall(measure.GetStringWidth,measure)
-		if ok and type(w)=="number"then
-			return w
-		end
-	end
-	return#text*6
-end
-
 function A.chartsSinceLine(first,now)
 	local from,to=A.dayOpening(first),A.dayOpening(now)
 	local label=from and A.weekDayLabel(from)
@@ -149,6 +150,42 @@ function A.chartsWeeks(records,now,room)
 	return bars,dropped,undated
 end
 
+function A.chartsDays(records,now,most)
+	local counts,first,undated={},nil,0
+	for _,rec in ipairs(records)do
+		local day=A.dayOpening(A.num(rec.at))
+		if day==nil then
+			undated=undated+1
+		else
+			counts[day]=(counts[day]or 0)+1
+			if first==nil or day<first then
+				first=day
+			end
+		end
+	end
+	if first==nil then
+		return nil,#records==0 and"no-death"or"no-dated-death",undated
+	end
+	local today=A.dayOpening(now)
+	if today==nil or first>today then
+		return nil,"after-now",undated
+	end
+	if math.floor((today-first)/86400+0.5)+1>most then
+		return nil,"long",undated
+	end
+	local newestFirst,day={},today
+	while day~=nil and day>=first and#newestFirst<most do
+		newestFirst[#newestFirst+1]={day=day,count=counts[day]or 0,current=day==today,
+			monday=A.weekOpening(day)==day,label=A.weekDayLabel(day)}
+		day=A.dayOpening(day-86400+43200)
+	end
+	local bars={}
+	for i=#newestFirst,1,-1 do
+		bars[#bars+1]=newestFirst[i]
+	end
+	return bars,undated
+end
+
 local function byDeaths(a,b)
 	if a.total~=b.total then
 		return a.total>b.total
@@ -186,7 +223,7 @@ function A.chartsTypes(records)
 		local key=(kind=="battleground"or kind=="arena")and PVP or kind
 		local segment=byKey[key]
 		if not segment then
-			segment={key=key,count=0,kind=kind,
+			segment={key=key,count=0,kind=key==PVP and"battleground"or kind,
 				label=key==PVP and"battleground or arena"or A.TYPE_LABELS[kind]}
 			byKey[key]=segment
 			if key=="unknown"then
@@ -234,7 +271,7 @@ function A.chartsTiles(records,stats)
 end
 
 local function text(parent,role,justify)
-	local held=A.text(parent,role or"body",nil,justify)
+	local held=A.roleText(parent,role or"body",nil,justify)
 	held:SetWordWrap(false)
 	return held
 end
@@ -262,7 +299,7 @@ local function buildCharts(host)
 	local page=CreateFrame("Frame",nil,host)
 	page:SetAllPoints(host)
 	page.heading=text(page,"heading")
-	page.heading:SetText("Your history")
+	page.heading:SetText("YOUR HISTORY")
 	page.cards={}
 	for i=1,3 do
 		page.cards[i]=A.buildRecordCard(page)
@@ -279,28 +316,28 @@ local function buildCharts(host)
 			figure=text(page,"number","RIGHT"),
 			sub=text(page,"note"),
 		}
-		page.tiles[i].ground:SetColorTexture(A.color("tileGround"))
+		A.paint(page.tiles[i].ground,"tileGround")
 	end
 
 	page.weekHeading=text(page,"heading")
-	page.weekHeading:SetText("Deaths by week")
+	page.weekHeading:SetText("DEATHS BY WEEK")
 	page.weeks={}
 	for i=1,WEEK_BARS do
 		page.weeks[i]={fill=texture(page),label=text(page,"numberNote","CENTER")}
 	end
 
 	page.characterHeading=text(page,"heading")
-	page.characterHeading:SetText("By character")
+	page.characterHeading:SetText("BY CHARACTER")
 	page.characters={}
 	for i=1,CHARACTER_ROWS do
 		local row={name=text(page,"body"),track=texture(page,"BORDER"),fill=texture(page),
 			count=text(page,"numberSmall","RIGHT")}
-		row.track:SetColorTexture(A.color("track"))
+		A.paint(row.track,"track")
 		page.characters[i]=row
 	end
 
 	page.typeHeading=text(page,"heading")
-	page.typeHeading:SetText("By type")
+	page.typeHeading:SetText("BY TYPE")
 	page.segments,page.legend={},{}
 	for i=1,7 do
 		page.segments[i]=texture(page)
@@ -309,22 +346,30 @@ local function buildCharts(host)
 	return page
 end
 
-local function paintWeeks(page,records,inner,y)
+local function paintWeeks(page,records,inner,y,height)
 	local drew={}
 	local room=math.min(math.max(math.floor((inner+WEEK_GAP)/(WEEK_MIN+WEEK_GAP)),1),WEEK_BARS)
 	local now=type(time)=="function"and A.num(time())or nil
-	local bars,dropped,undated=A.chartsWeeks(records,now,room)
-	drew.undated=undated
+	local days,why,dayUndated=A.chartsDays(records,now,math.min(DAY_SPAN,room))
+	local daily=type(days)=="table"
+	local bars,dropped,undated
+	if daily then
+		bars,dropped,undated=days,0,why
+	else
+		bars,dropped,undated=A.chartsWeeks(records,now,room)
+	end
+	drew.undated=undated or dayUndated
 	if type(bars)~="table"then
 		showAll({page.weekHeading},false)
 		for _,slot in ipairs(page.weeks)do
 			showAll({slot.fill,slot.label},false)
 			slot.label:SetText("")
-			slot.monday,slot.count,slot.current=nil,nil,nil
+			slot.monday,slot.day,slot.count,slot.current=nil,nil,nil,nil
 		end
 		drew.weeks,drew.withdrawn=0,"weeks:"..tostring(dropped)
 		return drew,0
 	end
+	page.weekHeading:SetText(daily and"DEATHS BY DAY"or"DEATHS BY WEEK")
 	page.weekHeading:Show()
 	at(page.weekHeading,page,0,y)
 	local top=y+18
@@ -335,43 +380,60 @@ local function paintWeeks(page,records,inner,y)
 	local slotW=math.floor((inner-WEEK_GAP*(#bars-1))/#bars)
 	local barW=math.min(slotW,WEEK_BAR_MAX)
 	local inset=math.floor((slotW-barW)/2)
-	local track=WEEK_CHART-LINE-22
+	local track=math.max(height,WEEK_CHART)-LINE-22
 	local foot=top+track
 	local firstLeft=inset
 	local lastRight=(#bars-1)*(slotW+WEEK_GAP)+inset+barW
 	local bothLabels=#bars>1 and lastRight-WEEK_LABEL>=firstLeft+WEEK_LABEL
+	local quiet=0
 	for i,slot in ipairs(page.weeks)do
 		local bar=bars[i]
 		if bar then
 			local bx=(i-1)*(slotW+WEEK_GAP)
-			local h=bar.count>0 and math.max(math.floor(track*bar.count/most+0.5),1)or 0
-			if h>0 then
-				slot.fill:SetColorTexture(A.color(bar.current and"chartBar"or"chartBarPast"))
-				slot.fill:SetSize(barW,h)
-				at(slot.fill,page,bx+inset,foot-h)
-				slot.fill:Show()
+			local h,tick=A.chartBarHeight(track,bar.count,most)
+			if tick then
+				A.paint(slot.fill,"chartQuiet")
+				quiet=quiet+1
 			else
-				slot.fill:Hide()
+				A.paint(slot.fill,bar.current and"chartBar"or"chartBarPast")
 			end
-			local last=i==#bars and bothLabels
-			local labeled=i==1 or last
+			slot.fill:SetSize(barW,h)
+			at(slot.fill,page,bx+inset,foot-h)
+			slot.fill:Show()
+			local last,labeled
+			local x=bx+inset
+			if daily then
+				labeled=bar.monday
+				x=math.min(x,inner-WEEK_LABEL)
+				last=x<bx+inset
+			else
+				last=i==#bars and bothLabels
+				labeled=i==1 or last
+				x=last and lastRight-WEEK_LABEL or x
+			end
 			slot.label:SetText(labeled and(bar.label or"")or"")
 			slot.label:SetWidth(WEEK_LABEL)
-			at(slot.label,page,last and lastRight-WEEK_LABEL or bx+inset,foot+4)
+			at(slot.label,page,x,foot+4)
 			slot.label:SetJustifyH(last and"RIGHT"or"LEFT")
 			slot.label:Show()
-			slot.monday,slot.count,slot.current=bar.monday,bar.count,bar.current
+			slot.monday,slot.day=not daily and bar.monday or nil,daily and bar.day or nil
+			slot.count,slot.current=bar.count,bar.current
 		else
 			showAll({slot.fill,slot.label},false)
 			slot.label:SetText("")
-			slot.monday,slot.count,slot.current=nil,nil,nil
+			slot.monday,slot.day,slot.count,slot.current=nil,nil,nil,nil
 		end
 	end
-	drew.weeks=#bars
-	drew.firstWeek=bars[1].label
-	drew.lastWeek=bothLabels and bars[#bars].label or nil
+	if daily then
+		drew.days=#bars
+	else
+		drew.weeks=#bars
+		drew.firstWeek=bars[1].label
+		drew.lastWeek=bothLabels and bars[#bars].label or nil
+	end
 	drew.dropped=dropped
-	return drew,WEEK_CHART+GAP
+	drew.quiet=quiet
+	return drew,track+LINE+22+GAP
 end
 
 local function paintCards(page,records,stats,y,inner)
@@ -411,18 +473,25 @@ local function paintCharacters(page,records,x,width,y)
 	else
 		page.characterHeading:Hide()
 	end
-	local barX=x+CHAR_NAME+8
-	local barW=math.max(width-CHAR_NAME-CHAR_COUNT-16,1)
+	local widest=0
+	for i=1,math.min(#characters,#page.characters)do
+		widest=math.max(widest,A.measureText(page.characters[i].name,characters[i].name))
+	end
+	local lane=math.min(math.max(CHAR_NAME,math.ceil(widest)+4),width-CHAR_COUNT-16-CHAR_TRACK_MIN)
+	lane=math.max(lane,CHAR_NAME)
+	page.charLane=lane
+	local barX=x+lane+8
+	local barW=math.max(width-lane-CHAR_COUNT-16,1)
 	local drawn=0
 	for i,row in ipairs(page.characters)do
 		local held=characters[i]
 		local parts={row.name,row.track,row.fill,row.count}
 		if held then
-			local r,g,b=A.classColor(held.classToken)
+			local r,g,b=A.classTint(held.classToken)
 			local _,_,_,shade=A.color("classBar")
 			row.name:SetText(held.name)
 			row.name:SetTextColor(r,g,b)
-			row.name:SetWidth(CHAR_NAME)
+			row.name:SetWidth(lane)
 			at(row.name,page,x,y)
 			row.track:SetSize(barW,CHAR_BAR)
 			at(row.track,page,barX,y+3)
@@ -443,12 +512,12 @@ local function paintCharacters(page,records,x,width,y)
 			row.total=nil
 		end
 	end
-	return drawn,#characters
+	return drawn,#characters,drawn>0 and 18+drawn*CHAR_ROW or 0
 end
 
 local function paintTypes(page,records,x,width,y)
 	local segments=A.chartsTypes(records)
-	local total,handed=0,0
+	local total,handed,top=0,0,y
 	for _,segment in ipairs(segments)do
 		total=total+segment.count
 		if segment.count>0 then
@@ -471,14 +540,14 @@ local function paintTypes(page,records,x,width,y)
 			local from=math.floor(width*before/total+0.5)
 			before=before+segment.count
 			local to=math.floor(width*before/total+0.5)
-			part:SetColorTexture(A.typeColor(segment.kind))
+			A.paint(part,A.typeEntry(segment.kind))
 			part:SetSize(math.max(to-from-2,1),TYPE_BAR)
 			at(part,page,x+math.min(from,width-1),y)
-			entry.swatch:SetColorTexture(A.typeColor(segment.kind))
+			A.paint(entry.swatch,A.typeEntry(segment.kind))
 			entry.swatch:SetSize(8,8)
 			local label=("%s %d"):format(segment.label,segment.count)
 			entry.label:SetText(label)
-			local need=12+A.textRoom(entry.label,label)+10
+			local need=12+A.measureText(entry.label,label)+10
 			if legendX>x and legendX+need>x+width then
 				legendX,legendY=x,legendY+LINE
 			end
@@ -494,7 +563,7 @@ local function paintTypes(page,records,x,width,y)
 			part.key,part.count=nil,nil
 		end
 	end
-	return drawn,handed
+	return drawn,handed,total>0 and legendY+LINE-top or 0
 end
 
 local function paintBody(page,records,stats)
@@ -564,15 +633,21 @@ local function paintBody(page,records,stats)
 	end
 	y=y+TILE_H+GAP
 
-	local weeks,used=paintWeeks(page,records,inner,y)
+	local height=type(page.GetHeight)=="function"and A.num(page:GetHeight())or nil
+	height=height and height>0 and height or FALLBACK_HEIGHT
+	local cardH=A.num(page.cards[1]:GetHeight())or CARD_FALLBACK_H
+	local _,_,typesH=paintTypes(page,records,halfW+GAP*2,halfW,0)
+	local charsH=math.min(#A.chartsCharacters(records),#page.characters)*CHAR_ROW
+	local lower=math.max(charsH>0 and 18+charsH or 0,typesH)+GAP*2
+	local weeks,used=paintWeeks(page,records,inner,y,height-cardH-lower-GAP-y)
 	for k,v in pairs(weeks)do
 		drew[k]=v
 	end
-	y=y+used
+	y=math.max(y+used,height-cardH-lower)
 
 	drew.chars,drew.total=paintCharacters(page,records,0,halfW,y)
 	drew.segments,drew.handed=paintTypes(page,records,halfW+GAP*2,halfW,y)
-	drew.records=paintCards(page,records,stats,y+18+CHARACTER_ROWS*CHAR_ROW+GAP*2,inner)
+	drew.records=paintCards(page,records,stats,y+lower,inner)
 	return drew
 end
 
@@ -597,6 +672,8 @@ function A.paintChartsPage(host,records,stats)
 		state="painted",
 		tiles=drew.tiles,
 		weeks=drew.weeks,
+		days=drew.days,
+		quiet=drew.quiet,
 		firstWeek=drew.firstWeek,
 		lastWeek=drew.lastWeek,
 		dropped=drew.dropped,
