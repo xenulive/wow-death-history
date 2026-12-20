@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -10,6 +10,7 @@ local REASON_NO_CONFIG="no-config"
 local REASON_ERROR="error"
 
 local UNNAMED="No loadout name"
+A.UNNAMED_BUILD=UNNAMED
 
 local function index(tbl,key)
 	return tbl[key]
@@ -283,12 +284,13 @@ local function classWord(token)
 end
 
 function A.buildRowNames(order,mixed)
-	local names,numbers={},{}
+	local names,numbers,plain={},{},{}
 	local seen,numbered={},0
 	for i=1,#order do
 		local row=order[i]
 		local loadout=row.loadout or UNNAMED
-		local specText=row.specName and(row.classToken and(row.specName.." "..classWord(row.classToken))
+		local class=row.classToken and classWord(row.classToken)or nil
+		local specText=row.specName and(class and class~=row.specName and(row.specName.." "..class)
 			or row.specName)or nil
 		local same=table.concat({loadout,row.heroName or"",mixed and specText or""},"\n")
 		seen[same]=(seen[same]or 0)+1
@@ -301,12 +303,13 @@ function A.buildRowNames(order,mixed)
 		if row.heroName then
 			name=("%s, %s"):format(name,row.heroName)
 		end
+		plain[i]=name
 		if mixed and specText then
 			name=("%s (%s)"):format(name,specText)
 		end
 		names[i],numbers[i]=name,number
 	end
-	return names,numbers,numbered
+	return names,numbers,numbered,plain
 end
 
 function A.buildsNote(before,unread)

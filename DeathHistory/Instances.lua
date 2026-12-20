@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -10,12 +10,14 @@ local GAP,COL_GAP=6,12
 local LEFT_SHARE,LEFT_MIN,LEFT_MAX=0.38,200,296
 local CARD_PAD,MARK,MARK_STEP,PLUS_ROOM,COUNT_W=8,6,8,28,56
 local BOSS_ROW_H,BOX_PAD=16,6
+local LANE_SHARE,TRACK_MIN,BOX_COUNT=0.45,40,24
 local TILES_WIDE,TILE_PAD=480,6
 local LINE_MARK,LINE_MARK_STEP,NAME_SHARE,NAME_MAX=10,13,0.4,150
 local NATURAL_ROWS,FEWEST_ROWS,DEAD_W,WHEN_W=4,3,48,92
 local TABLE_HEAD=18
 local STRIP_H,AXIS_Y,DOT_IN,DOT_OUT,DOT_STEP,TICK_W,TICK_GAP,DOT_FADE=28,-11,8,5,3,56,8,0.35
-local HIT_MIN,HIT_MAX,HIT_GAP,HIT_BAR=64,120,6,14
+local HIT_MIN,HIT_MAX,HIT_GAP,HIT_BAR=64,120,6,6
+local RECAP={pad=8,hits=24,hitH=42,inset=7}
 
 local host
 local lastBlock,lastSize
@@ -94,10 +96,10 @@ local function blowOf(e)
 	if not e.blowRead then
 		e.blowRead=true
 		local rec=e.rec
-		local cols=A.recapColumns(rec,true)
+		local cols=A.recapColumns(rec)
 		e.cols=cols
 		local hit=cols and cols.hits[1]
-		e.blowKiller=A.killerName(rec)
+		e.blowKiller=A.killerLabel(rec)
 		e.blowHit=hit~=nil
 		e.blowName=hit and hit.name or e.blowKiller
 		e.blowAmount=hit and hit.amount
@@ -169,6 +171,11 @@ end
 local function at(region,parent,x,y)
 	region:ClearAllPoints()
 	region:SetPoint("TOPLEFT",parent,"TOPLEFT",x,y)
+end
+
+local function inRow(cell,row,side,x)
+	cell:ClearAllPoints()
+	cell:SetPoint(side,row,side,x,0)
 end
 
 local function shown(region,show)
@@ -250,11 +257,11 @@ local function onWheel(_,delta)
 end
 
 local function onHitsEnter(hover)
-	A.journalInstancesApi.recapTip.show(hover)
+	A.recapTip.show(hover)
 end
 
 local function onHitsLeave(hover)
-	A.journalInstancesApi.recapTip.hide(hover)
+	A.recapTip.hide(hover)
 end
 
 local function buildCard(parent)
@@ -280,6 +287,7 @@ local function buildBossRow(parent)
 		self.name:Hide()
 		self.count:Hide()
 		self.bar:Hide()
+		A.nameIcon(parent,self.name)
 	end
 	row:Hide()
 	return row
@@ -325,12 +333,28 @@ end
 
 local function buildHit(parent)
 	local hit=CreateFrame("Frame",nil,parent)
-	box(hit,"recapKillWash","figureBad")
-	hit.amount=text(hit,"numberSmall")
+	local function texture(layer,entry)
+		local tex=hit:CreateTexture(nil,layer)
+		A.paint(tex,entry)
+		return tex
+	end
+	hit.ground=texture("BACKGROUND","tileGround")
+	hit.ground:SetAllPoints(hit)
+	hit.rule=texture("ARTWORK","text")
+	hit.rule:SetPoint("TOPLEFT",hit,"TOPLEFT",0,0)
+	hit.rule:SetPoint("TOPRIGHT",hit,"TOPRIGHT",0,0)
+	hit.rule:SetHeight(1)
+	hit.rule:SetAlpha(0.55)
+	hit.track=texture("BORDER","track")
+	hit.track:SetPoint("BOTTOMLEFT",hit,"BOTTOMLEFT",0,0)
+	hit.track:SetPoint("BOTTOMRIGHT",hit,"BOTTOMRIGHT",0,0)
+	hit.track:SetHeight(HIT_BAR)
+	hit.bar=texture("ARTWORK","text")
+	hit.bar:SetPoint("BOTTOMLEFT",hit,"BOTTOMLEFT",0,0)
+	hit.bar:SetAlpha(0.7)
+	hit.amount=text(hit,"number")
 	hit.age=text(hit,"numberNote","RIGHT")
-	hit.bar=hit:CreateTexture(nil,"ARTWORK")
-	A.paint(hit.bar,"hitBar")
-	hit.name=text(hit,"note")
+	hit.name=text(hit,"body")
 	hit:Hide()
 	return hit
 end
@@ -359,6 +383,8 @@ local function build(f)
 	box(h.charBox,"listGround","listEdge")
 	h.charBox.title=heading(h.charBox,"BY CHARACTER")
 	h.charRows={}
+	h.boxMeasure=text(h.left,"body")
+	h.boxMeasure:Hide()
 
 	local r=CreateFrame("Frame",nil,h)
 	h.right=r
@@ -401,17 +427,26 @@ local function build(f)
 	r.rows={}
 	r.measure=text(r.table,"body")
 	r.measure:Hide()
-	r.recapTitle=heading(r,"")
-	r.recapLine=text(r,"body")
+	r.recap=CreateFrame("Frame",nil,r)
+	box(r.recap,"recapCardGround","recapCardEdge")
+	r.recapTitle=heading(r.recap,"")
+	r.recapTitle:SetPoint("TOPLEFT",r.recap,"TOPLEFT",RECAP.pad,-7)
+	r.recapHead=A.buildRecapHead(r.recap)
+	r.recapLine=text(r.recap,"body")
+	A.styleRole(r.recapLine,"body","dim")
+	r.recapLine:SetPoint("TOPLEFT",r.recap,"TOPLEFT",RECAP.pad,-RECAP.hits)
+	r.recapLine:SetText("no recap kept")
 	r.hits={}
-	r.amountMeasure=text(r,"numberSmall")
+	r.amountMeasure=text(r,"number")
 	r.amountMeasure:SetText("88,888")
 	r.amountMeasure:Hide()
 	r.ageMeasure=text(r,"numberNote")
 	r.ageMeasure:SetText("88.8s")
 	r.ageMeasure:Hide()
-	r.older=text(r,"note")
-	r.hitsHover=CreateFrame("Frame",nil,r)
+	r.older=text(r.recap,"note")
+	A.styleRole(r.older,"note","dim")
+	r.hitsHover=CreateFrame("Frame",nil,r.recap)
+	r.hitsHover:SetAllPoints(r.recap)
 	r.hitsHover:EnableMouse(true)
 	r.hitsHover:SetScript("OnEnter",onHitsEnter)
 	r.hitsHover:SetScript("OnLeave",onHitsLeave)
@@ -527,7 +562,7 @@ local function byCharacter(st)
 				local key=e.rec.char or""
 				local c=seen[key]
 				if not c then
-					c={key=key,label=e.text.char or"an unnamed character",count=0,class=e.class}
+					c={key=key,label=e.text.char or"Unnamed character",count=0,class=e.class}
 					seen[key]=c
 					out[#out+1]=c
 				end
@@ -561,16 +596,28 @@ local function shareBoxes(room,bosses,chars)
 	return b,c
 end
 
-local function paintBox(bb,pool,list,rows,w,y,colorOf)
+local function boxLane(w,...)
+	local inner=w-2*BOX_PAD
+	local widest=0
+	for n=1,select("#",...),2 do
+		local list,rows=select(n,...)
+		for i=1,rows do
+			widest=math.max(widest,A.measureText(host.boxMeasure,list[i].label)+(list[i].class and A.nameIconRoom()or 0))
+		end
+	end
+	local least=math.floor(inner*LANE_SHARE)
+	return math.max(least,math.min(math.ceil(widest)+4,inner-8-TRACK_MIN-8-BOX_COUNT))
+end
+
+local function paintBox(bb,pool,list,rows,w,y,colorOf,nameW)
 	shown(bb,rows>0)
 	if rows==0 then
 		hideFrom(pool,1)
 		return 0
 	end
 	local top=list[1].count
-	local nameW=math.floor((w-2*BOX_PAD)*0.45)
-	local barX,countW=BOX_PAD+nameW+8,24
-	local barW=w-barX-countW-BOX_PAD-8
+	local barX=BOX_PAD+nameW+8
+	local barW=w-barX-BOX_COUNT-BOX_PAD-8
 	local headH=BOX_PAD+A.fontSize("label")+4
 	local height=headH+rows*BOSS_ROW_H+BOX_PAD
 	bb:SetSize(w,height)
@@ -580,15 +627,16 @@ local function paintBox(bb,pool,list,rows,w,y,colorOf)
 		local item,row=list[i],pooled(pool,i,function()return buildBossRow(bb)end)
 		local ry=-(headH+(i-1)*BOSS_ROW_H)
 		local r,g,b=colorOf(item)
-		at(row.name,bb,BOX_PAD+2,ry)
-		row.name:SetWidth(nameW)
+		local room=A.nameIcon(bb,row.name,"class",item.class)
+		at(row.name,bb,BOX_PAD+2+room,ry)
+		row.name:SetWidth(nameW-room)
 		row.name:SetText(item.label)
 		at(row.bar,bb,barX,ry-5)
 		row.bar:SetWidth(math.max(1,math.floor(barW*item.count/top+0.5)))
 		row.bar:SetColorTexture(r,g,b)
 		row.count:ClearAllPoints()
 		row.count:SetPoint("TOPRIGHT",bb,"TOPRIGHT",-BOX_PAD-2,ry)
-		row.count:SetWidth(countW)
+		row.count:SetWidth(BOX_COUNT)
 		row.count:SetText(tostring(item.count))
 		row.name:Show()
 		row.bar:Show()
@@ -630,12 +678,13 @@ paintCards=function(st)
 		bossRows,charRows=shareBoxes(height-drawn*step,#ranked,#chars)
 	end
 	local y=-drawn*step
-	local bossH=paintBox(host.bossBox,host.bossRows,ranked,bossRows,w,y,bossColor)
+	local lane=boxLane(w,ranked,bossRows,chars,charRows)
+	local bossH=paintBox(host.bossBox,host.bossRows,ranked,bossRows,w,y,bossColor,lane)
 	for i=1,bossRows do
 		local row=host.bossRows[i]
 		A.styleRole(row.name,"body",ranked[i].kind and"text"or"dim")
 	end
-	paintBox(host.charBox,host.charRows,chars,charRows,w,y-bossH-(bossH>0 and GAP or 0),charColor)
+	paintBox(host.charBox,host.charRows,chars,charRows,w,y-bossH-(bossH>0 and GAP or 0),charColor,lane)
 	for i=1,charRows do
 		host.charRows[i].name:SetTextColor(charColor(chars[i]))
 	end
@@ -913,6 +962,7 @@ local function paintWhen(r,st,w,y)
 end
 
 local HEAD_GAP=8
+local BOSS_GAP=4
 local function headWidth(fs)
 	local w=fs:GetStringWidth()
 	return(type(w)=="number"and math.ceil(w)or 0)+HEAD_GAP
@@ -926,20 +976,24 @@ local function cellWidth(fs,label)
 	return type(w)=="number"and math.ceil(w)or 0
 end
 
-local function widestLabel(r,st,labelOf,arg)
+local function widestLabel(r,st,gap,labelOf,arg)
 	local seen,longest={},0
 	for _,e in ipairs(st.scope)do
-		local label=labelOf(e,arg)
+		local label,room=labelOf(e,arg)
 		if label~=""and not seen[label]then
 			seen[label]=true
-			longest=math.max(longest,cellWidth(r.measure,label))
+			longest=math.max(longest,cellWidth(r.measure,label)+(room or 0))
 		end
 	end
-	return longest>0 and longest+HEAD_GAP or 0
+	return longest>0 and longest+gap or 0
+end
+
+local function iconRoom(e)
+	return e.class and A.nameIconRoom()or 0
 end
 
 local function charLabel(e)
-	return e.text.char or""
+	return e.text.char or"",iconRoom(e)
 end
 
 local function bossLabel(e)
@@ -981,24 +1035,41 @@ local function blowLabel(e)
 	return(namedBlow(e,boss)or"")..(amount and(" "..A.grouped(amount))or"")
 end
 
-local function columnWidths(r,st,rest,bossFirsts)
+local function firstNames(st)
+	local seen,firsts={},{}
+	for _,e in ipairs(st.scope)do
+		local key=e.rec.char or e
+		if e.first and not seen[key]then
+			seen[key]=true
+			firsts[e.first]=(firsts[e.first]or 0)+1
+		end
+	end
+	return firsts
+end
+
+local function charShortLabel(e,firsts)
+	return e.first and firsts[e.first]==1 and e.first or"",iconRoom(e)
+end
+
+local function columnWidths(r,st,rest,bossFirsts,firsts)
 	local charHead=headWidth(r.heads[2])
-	local charWant=math.max(charHead,widestLabel(r,st,charLabel))
+	local charWant=math.max(charHead,widestLabel(r,st,HEAD_GAP,charLabel))
+	local charFloor=math.min(charWant,math.max(charHead,widestLabel(r,st,HEAD_GAP,charShortLabel,firsts)))
 	local bossHead,bossWant,bossFloor=0,0,0
 	if not st.boss then
 		bossHead=headWidth(r.heads[3])
-		bossWant=math.max(bossHead,widestLabel(r,st,bossLabel))
-		bossFloor=math.min(bossWant,math.max(bossHead,widestLabel(r,st,bossShortLabel,bossFirsts)))
+		bossWant=math.max(bossHead,widestLabel(r,st,BOSS_GAP,bossLabel))
+		bossFloor=math.min(bossWant,math.max(bossHead,widestLabel(r,st,BOSS_GAP,bossShortLabel,bossFirsts)))
 	end
 	local blowHead=headWidth(r.heads[4])
-	local blowLabelW=widestLabel(r,st,blowLabel)
+	local blowLabelW=widestLabel(r,st,HEAD_GAP,blowLabel)
 	if blowLabelW==0 then
 		blowLabelW=cellWidth(r.measure,BLOW_SAMPLE)+HEAD_GAP
 	end
 	local blowWant=math.max(blowHead,blowLabelW)
-	local blowFloor=math.min(blowWant,math.max(blowHead,rest-charHead-bossFloor))
+	local blowFloor=math.min(blowWant,math.max(blowHead,rest-charFloor-bossFloor))
 	local over=math.max(0,charWant+bossWant+blowFloor-rest)
-	local charW=charWant-math.min(over,charWant-charHead)
+	local charW=charWant-math.min(over,charWant-charFloor)
 	over=over-(charWant-charW)
 	local bossW=bossWant-math.min(over,bossWant-bossFloor)
 	over=over-(bossWant-bossW)
@@ -1020,6 +1091,7 @@ end
 
 local function charCell(r,e,charW,firsts)
 	local full=e.text.char or""
+	charW=charW-iconRoom(e)
 	if full==""or cellWidth(r.measure,full)+HEAD_GAP<=charW then
 		return full,"whole"
 	end
@@ -1032,11 +1104,11 @@ end
 
 local function bossCell(r,e,bossW,firsts)
 	local full=bossLabel(e)
-	if cellWidth(r.measure,full)+HEAD_GAP<=bossW then
+	if cellWidth(r.measure,full)+BOSS_GAP<=bossW then
 		return full,"whole"
 	end
 	local first=bossShortLabel(e,firsts)
-	if first~=full and cellWidth(r.measure,first)+HEAD_GAP<=bossW then
+	if first~=full and cellWidth(r.measure,first)+BOSS_GAP<=bossW then
 		return first,"first"
 	end
 	return full,"cut"
@@ -1080,18 +1152,6 @@ local function uncut(cols,name)
 	return#out>0 and table.concat(out,",")or"-"
 end
 
-local function firstNames(st)
-	local seen,firsts={},{}
-	for _,e in ipairs(st.scope)do
-		local key=e.rec.char or e
-		if e.first and not seen[key]then
-			seen[key]=true
-			firsts[e.first]=(firsts[e.first]or 0)+1
-		end
-	end
-	return firsts
-end
-
 local function paintTable(r,st,w,y,rows)
 	local view=A.journalInstancesApi.view
 	local rh=A.journalInstancesApi.rowHeight()
@@ -1116,10 +1176,10 @@ local function paintTable(r,st,w,y,rows)
 	local inner=w-12
 	local whenW=math.max(WHEN_W,A.journalInstancesApi.whenWidth())
 	local rest=inner-whenW-DEAD_W
-	local bossFirsts=bossFirstWords(st)
+	local bossFirsts,firsts=bossFirstWords(st),firstNames(st)
 	r.heads[4]:SetText("KILLING BLOW")
-	local charW,bossW,blowW,cutCols=columnWidths(r,st,rest,bossFirsts)
-	local firsts,shortened,charCut,counted=firstNames(st),0,false,{}
+	local charW,bossW,blowW,cutCols=columnWidths(r,st,rest,bossFirsts,firsts)
+	local shortened,charCut,counted=0,false,{}
 	local bossShort,bossCut,bossCounted=0,false,{}
 	for _,e in ipairs(st.scope)do
 		local key=e.rec.char or e
@@ -1163,26 +1223,26 @@ local function paintTable(r,st,w,y,rows)
 		row:SetSize(w-2,rh)
 		at(row,r.table,1,-(TABLE_HEAD+(i-1)*rh))
 		shown(row.mark,e==st.sel)
-		at(row.when,row,5,-2)
+		inRow(row.when,row,"LEFT",5)
 		row.when:SetWidth(whenW-4)
 		row.when:SetText(A.shortTime(e.rec)or"")
-		at(row.char,row,xs[2]-1,-2)
-		row.char:SetWidth(charW-4)
+		local room=A.nameIcon(row,row.char,"class",e.class)
+		inRow(row.char,row,"LEFT",xs[2]-1+room)
+		row.char:SetWidth(charW-4-room)
 		row.char:SetText((charCell(r,e,charW,firsts)))
 		row.char:SetTextColor(A.classTint(e.class))
 		local boss=rowBoss(e)
 		shown(row.boss,bossW>0)
 		if bossW>0 then
-			at(row.boss,row,xs[3]-1,-2)
+			inRow(row.boss,row,"LEFT",xs[3]-1)
 			row.boss:SetWidth(bossW-4)
 			A.styleRole(row.boss,boss and"body"or"bodyItalic",boss and"text"or"dim")
 			row.boss:SetText((bossCell(r,e,bossW,bossFirsts)))
 		end
-		at(row.blow,row,xs[4]-1,-2)
+		inRow(row.blow,row,"LEFT",xs[4]-1)
 		row.blow:SetWidth(blowW-4)
 		row.blow:SetText((blowCell(r,e,boss,blowW)))
-		row.dead:ClearAllPoints()
-		row.dead:SetPoint("TOPRIGHT",row,"TOPRIGHT",-5,-2)
+		inRow(row.dead,row,"RIGHT",-5)
 		row.dead:SetWidth(DEAD_W-4)
 		local dead=deadOf(e)
 		row.dead:SetText(dead and A.shortSpan(dead)or"")
@@ -1193,86 +1253,76 @@ local function paintTable(r,st,w,y,rows)
 end
 
 local function hitHeight()
-	return 2+A.fontSize("numberSmall")+2+HIT_BAR+2+A.fontSize("note")+2
+	return math.max(RECAP.hitH,3+A.fontSize("number")+2+A.fontSize("body")+4+HIT_BAR)
 end
 
-local function recapHeight()
-	return A.fontSize("label")+3+A.fontSize("body")+3+hitHeight()
+local function recapHeight(lines)
+	return RECAP.hits+lines*hitHeight()+(lines-1)*HIT_GAP+RECAP.pad
 end
 
 local function hitFloor(r)
 	local amountW,ageW=r.amountMeasure:GetStringWidth(),r.ageMeasure:GetStringWidth()
 	amountW=type(amountW)=="number"and amountW or 0
 	ageW=type(ageW)=="number"and ageW or 0
-	return math.max(HIT_MIN,math.ceil(4+amountW+4+ageW+4))
+	return math.max(HIT_MIN,math.ceil(RECAP.inset+amountW+4+ageW+RECAP.inset))
 end
 
 local function paintRecap(r,st,w,y,hitRows)
 	local e=st.sel
-	local labelH,bodyH=A.fontSize("label"),A.fontSize("body")
-	at(r.recapTitle,r,0,y)
+	at(r.recap,r,0,y)
 	r.recapTitle:SetText("RECAP, DEATH #"..tostring(e.rec.id or"?"))
-	r.recapTitle:Show()
 	blowOf(e)
 	local cols=e.cols
-	at(r.recapLine,r,0,y-labelH-3)
-	r.recapLine:SetWidth(w)
-	r.recapLine:Show()
-	local hitsY=y-labelH-3-bodyH-3
 	local kept=cols and#cols.hits or 0
+	A.paintRecapHead(r.recapHead,r.recap,RECAP.pad,6,cols and cols.total,cols and cols.span)
+	shown(r.recapLine,kept==0)
 	if kept==0 then
-		A.styleRole(r.recapLine,"body","dim")
-		r.recapLine:SetText("no recap kept")
+		r.recap:SetSize(w,recapHeight(1))
 		hideFrom(r.hits,1)
 		r.older:Hide()
 		r.hitsHover:Hide()
 		r.hitsHover.rec=nil
-		A.journalInstancesApi.recapTip.refresh(r.hitsHover)
+		A.recapTip.refresh(r.hitsHover)
 		return 0,0,0
 	end
-	A.styleRole(r.recapLine,"body","text")
-	r.recapLine:SetText(cols.heading or"")
-	local across=math.max(1,math.floor((w+HIT_GAP)/(hitFloor(r)+HIT_GAP)))
+	local inner=w-2*RECAP.pad
+	local across=math.max(1,math.floor((inner+HIT_GAP)/(hitFloor(r)+HIT_GAP)))
 	local lines=(kept>across and hitRows>=2)and 2 or 1
 	local slots=across*lines
 	local drawn=kept<=slots and kept or slots-1
 	local perRow=math.min(kept,across)
-	local cardW=math.min(HIT_MAX,math.floor((w-(perRow-1)*HIT_GAP)/perRow))
-	local top=0
-	for i=1,kept do
-		top=math.max(top,cols.hits[i].amount or 0)
+	local cardW=math.floor((inner-(perRow-1)*HIT_GAP)/perRow)
+	if kept<=across then
+		cardW=math.min(HIT_MAX,cardW)
 	end
 	local hh=hitHeight()
+	r.recap:SetSize(w,recapHeight(lines))
 	local function slotAt(i)
-		return((i-1)%across)*(cardW+HIT_GAP),hitsY-math.floor((i-1)/across)*(hh+HIT_GAP)
+		return RECAP.pad+((i-1)%across)*(cardW+HIT_GAP),-RECAP.hits-math.floor((i-1)/across)*(hh+HIT_GAP)
 	end
 	for i=1,drawn do
 		local hit=cols.hits[i]
-		local card=pooled(r.hits,i,function()return buildHit(r)end)
+		local card=pooled(r.hits,i,function()return buildHit(r.recap)end)
+		local tone=hit.killing and"figureBad"or hit.color or"text"
 		card:SetSize(cardW,hh)
-		at(card,r,slotAt(i))
-		shown(card.ground,hit.killing)
-		for _,edge in ipairs(card.edges)do
-			shown(edge,hit.killing)
-		end
-		at(card.amount,card,4,-2)
-		card.amount:SetWidth(cardW-8)
+		at(card,r.recap,slotAt(i))
+		A.paint(card.rule,tone)
+		A.styleRole(card.amount,"number",hit.killing and"figureBad"or"text")
+		at(card.amount,card,RECAP.inset,-3)
 		card.amount:SetText(hit.amount and A.grouped(hit.amount)or"")
-		A.paint(card.amount,hit.killing and"figureBad"or"text","text")
 		card.age:ClearAllPoints()
-		card.age:SetPoint("TOPRIGHT",card,"TOPRIGHT",-4,-3)
-		card.age:SetWidth(36)
+		card.age:SetPoint("TOPRIGHT",card,"TOPRIGHT",-RECAP.inset,-4)
 		card.age:SetText(hit.age and("%.1fs"):format(hit.age)or"")
-		local barH=(hit.amount and top>0)and math.max(3,math.floor(HIT_BAR*hit.amount/top+0.5))or 0
-		shown(card.bar,barH>0)
-		if barH>0 then
-			card.bar:SetSize(cardW-8,barH)
-			at(card.bar,card,4,-(4+A.fontSize("numberSmall")+HIT_BAR-barH))
+		at(card.name,card,RECAP.inset,-(3+A.fontSize("number")+2))
+		card.name:SetWidth(cardW-2*RECAP.inset)
+		card.name:SetText(hit.name)
+		A.styleRole(card.name,"body",not hit.killing and hit.color or"text")
+		local share=hit.amount and cols.top>0 and hit.amount/cols.top or 0
+		shown(card.bar,share>0)
+		if share>0 then
+			A.paint(card.bar,tone)
+			card.bar:SetSize(math.max(1,math.floor(cardW*share+0.5)),HIT_BAR)
 		end
-		at(card.name,card,4,-(hh-A.fontSize("note")-2))
-		card.name:SetWidth(cardW-8)
-		card.name:SetText(hit.label)
-		A.paint(card.name,hit.killing and"figureBad"or hit.color or"dim","text")
 		card:Show()
 	end
 	hideFrom(r.hits,drawn+1)
@@ -1280,15 +1330,13 @@ local function paintRecap(r,st,w,y,hitRows)
 	shown(r.older,cut>0)
 	if cut>0 then
 		local x,sy=slotAt(drawn+1)
-		at(r.older,r,x+4,sy-math.floor(hh/2)+6)
+		at(r.older,r.recap,x+4,sy-math.floor(hh/2)+6)
 		r.older:SetWidth(cardW-8)
 		r.older:SetText(cut.." older")
 	end
-	r.hitsHover:SetSize(w,lines*hh+(lines-1)*HIT_GAP)
-	at(r.hitsHover,r,0,hitsY)
 	r.hitsHover.rec=e.rec
 	r.hitsHover:Show()
-	A.journalInstancesApi.recapTip.refresh(r.hitsHover)
+	A.recapTip.refresh(r.hitsHover)
 	return drawn,cut,lines
 end
 
@@ -1331,7 +1379,7 @@ local function paintRight(st,w,height)
 	r:SetSize(w,height)
 	local y=-paintHeading(r,st,w)-GAP
 	y=y-paintTiles(r,st,w,y)-GAP
-	local fixed=-y+TABLE_HEAD+2+GAP+recapHeight()
+	local fixed=-y+TABLE_HEAD+2+GAP+recapHeight(1)
 	local rows,shownLines,ladder,showWhen,hidden,hitRows=plan(st,fixed,height)
 	if ladder then
 		y=y-paintLadder(r,st,w,y,shownLines)-GAP
@@ -1422,7 +1470,7 @@ paint=function()
 	else
 		host.right:Hide()
 		host.right.hitsHover.rec=nil
-		A.journalInstancesApi.recapTip.refresh(host.right.hitsHover)
+		A.recapTip.refresh(host.right.hitsHover)
 	end
 	local narrowed=st.boss and"boss"or st.group and"instance"or nil
 	local hid=#hidden>0 and table.concat(hidden,",")or nil
@@ -1464,7 +1512,7 @@ function A.hideInstancesTab()
 	if host then
 		host:Hide()
 		lastBlock=nil
-		A.journalInstancesApi.recapTip.hide(host.right.hitsHover)
+		A.recapTip.hide(host.right.hitsHover)
 	end
 end
 

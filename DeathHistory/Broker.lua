@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -50,7 +50,7 @@ local function today()
 		local rec=deaths[i]
 		if type(rec)=="table"and type(rec.at)=="number"and rec.at>=start and rec.at<stop then
 			n=n+1
-			killer=killer or A.killerName(rec)
+			killer=killer or A.killerLabel(rec)
 		end
 	end
 	return n,killer
@@ -151,14 +151,14 @@ function A.minimapLines()
 		killerColor={r,g,b}
 	end
 	local tr,tg,tb=A.typeColor(A.classify(rec))
-	lines[#lines+1]=pair(A.killerName(rec)or"an unknown killer",A.typeLabel(rec),killerColor,{tr,tg,tb})
+	lines[#lines+1]=pair(A.killerLabel(rec)or"Unknown killer",A.typeLabel(rec),killerColor,{tr,tg,tb})
 	local dead,deadColor=nil,nil
 	if after and type(after.seconds)=="number"then
 		dead,deadColor=A.shortSpan(after.seconds).." dead",tone("figureTime")
 	elseif open then
 		dead,deadColor="not back yet",dim
 	end
-	lines[#lines+1]=pair(type(rec.zone)=="string"and rec.zone or"an unknown zone",dead,text,deadColor)
+	lines[#lines+1]=pair(type(rec.zone)=="string"and rec.zone or"Unknown zone",dead,text,deadColor)
 
 	lines[#lines+1]=pair(" ")
 	lines[#lines+1]=hint

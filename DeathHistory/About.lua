@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -12,13 +12,14 @@ local FACT_ROWS,RECORD_ROWS=3,6
 local PAD,GAP,ICON,FACT_GAP=12,8,48,24
 local HOST_W,HOST_H=616,456
 local RECORD_CARD_H,RECORD_CARD_EDGE=32,3
-local RECORD_CARD_CAP=72
-local TABLE_HEAD,TABLE_ROW=20,16
+local RECORD_CARD_CAP,RECORD_WASH_W,RECORD_WASH_ALPHA=46,200,0.13
+local TABLE_HEAD,TABLE_NAMES=20,17
+local TABLE_TALL,TABLE_SHORT={row=32,icon=16,bar=8},{row=16,icon=14,bar=6}
+local CREST_GAP,NAME_GAP,NAME_MIN,TYPES_MIN=4,6,193,80
 local TABLE_COLS={
-	{key="deaths",label="DEATHS",width=56},
-	{key="level",label="LEVEL",width=48},
-	{key="last",label="LAST DEATH",width=112},
-	{key="pace",label="PLAYED PER DEATH",width=120},
+	{key="deaths",label="DEATHS",width=56,role="number"},
+	{key="last",label="LAST DEATH",width=112,role="numberSmall"},
+	{key="pace",label="PLAYED PER DEATH",width=120,role="numberSmall"},
 }
 local RECORD_CARD_INSET=28
 
@@ -217,7 +218,7 @@ function A.aboutRecords(records,stats)
 		if not rec then
 			return nil,"none"
 		end
-		return{value=A.span(seconds),sub=joined(A.capturedKillerName(rec),A.weekDayLabel(A.num(rec.at))),
+		return{value=A.span(seconds),sub=joined(A.killerLabel(rec,true),A.weekDayLabel(A.num(rec.at))),
 			traced=seconds}
 	end)
 	put("level","Highest level at death",function()
@@ -242,6 +243,13 @@ local function deadlier(a,b)
 	return a.guid<b.guid
 end
 
+local function commoner(a,b)
+	if a.count~=b.count then
+		return a.count>b.count
+	end
+	return a.key<b.key
+end
+
 function A.aboutCharacters(records,stats)
 	local db=A.db()
 	local chars=db and type(db.chars)=="table"and db.chars or{}
@@ -256,17 +264,27 @@ function A.aboutCharacters(records,stats)
 			local row=byGuid[guid]
 			if not row then
 				local c=type(chars[guid])=="table"and chars[guid]or{}
-				row={guid=guid,name=A.charName(c)or"an unnamed character",class=A.str(c.class),deaths=0,
-					pace=paces[guid]}
+				row={guid=guid,name=A.charName(c)or"Unnamed character",class=A.str(c.class),
+					faction=A.str(c.faction),deaths=0,types={},pace=paces[guid]}
 				byGuid[guid]=row
 				rows[#rows+1]=row
 			end
 			row.deaths=row.deaths+1
+			local kind=A.classify(rec)
+			local held=row.types[kind]
+			if not held then
+				held={key=kind,count=0}
+				row.types[kind],row.types[#row.types+1]=held,held
+			end
+			held.count=held.count+1
 			local at,id=A.num(rec.at),A.num(rec.id)or 0
 			if at and(row.at==nil or at>row.at or(at==row.at and id>row.id))then
 				row.at,row.id,row.level=at,id,A.num(rec.level)
 			end
 		end
+	end
+	for _,row in ipairs(rows)do
+		table.sort(row.types,commoner)
 	end
 	table.sort(rows,deadlier)
 	return rows
@@ -371,7 +389,11 @@ function A.placeRecordCard(card,row,lit,host,x,y,width,height)
 	card.sub:SetPoint("TOPLEFT",card,"TOPLEFT",10,-(top+18))
 	card:ClearAllPoints()
 	card:SetPoint("TOPLEFT",host,"TOPLEFT",x,-y)
-	A.paint(card.edge,CARD_EDGES[row.key]or"recordStretch")
+	local edge=CARD_EDGES[row.key]or"recordStretch"
+	A.paint(card.edge,edge)
+	if card.wash then
+		A.paintWash(card.wash,edge,RECORD_WASH_ALPHA)
+	end
 	card.label:SetText(row.label:upper())
 	A.paint(card.label,lit and"label"or"labelMuted","text")
 	card.sub:SetText(row.sub or"")
@@ -396,12 +418,17 @@ local function buildRight(frame)
 	for i=1,RECORD_ROWS do
 		local card=A.buildRecordCard(half)
 		A.styleRole(card.value,"numberFigure")
+		card.wash=texture(card,"BORDER")
+		card.wash:SetPoint("TOPLEFT",card,"TOPLEFT",RECORD_CARD_EDGE,0)
+		card.wash:SetPoint("BOTTOMLEFT",card,"BOTTOMLEFT",RECORD_CARD_EDGE,0)
+		card.wash:SetWidth(RECORD_WASH_W)
 		half.records[i]=card
 	end
 	half.charHeading=text(half,"heading")
 	half.charHeading:SetText("BY CHARACTER")
-	half.charCols={char=text(half,"label")}
+	half.charCols={char=text(half,"label"),types=text(half,"label")}
 	half.charCols.char:SetText("CHARACTER")
+	half.charCols.types:SetText("BY TYPE")
 	for _,col in ipairs(TABLE_COLS)do
 		half.charCols[col.key]=text(half,"label","RIGHT")
 		half.charCols[col.key]:SetText(col.label)
@@ -557,27 +584,107 @@ local function recordsFit(half,shown,width)
 	return true
 end
 
+local function buildCharRow(half)
+	local row={line=texture(half,"BORDER"),crest=texture(half),class=texture(half),char=text(half,"cardText"),
+		hover=CreateFrame("Frame",nil,half),parts={}}
+	A.paint(row.line,"hairline")
+	row.line:SetHeight(1)
+	for _,col in ipairs(TABLE_COLS)do
+		row[col.key]=text(half,col.role,"RIGHT")
+	end
+	row.hover:EnableMouse(true)
+	row.hover:SetScript("OnEnter",function(self)
+		local lines={self.name}
+		for _,held in ipairs(self.types or{})do
+			lines[#lines+1]={key=A.TYPE_LABELS[held.key],text=tostring(held.count)}
+		end
+		A.keyedTooltip(self,lines,"ANCHOR_TOP","chartypes")
+	end)
+	row.hover:SetScript("OnLeave",function(self)
+		A.hideOwnedTooltip(self)
+	end)
+	return row
+end
+
+local function hideCharRow(row)
+	for _,part in ipairs({row.line,row.crest,row.class,row.char,row.hover})do
+		part:Hide()
+	end
+	for _,col in ipairs(TABLE_COLS)do
+		row[col.key]:Hide()
+	end
+	for _,part in ipairs(row.parts)do
+		part:Hide()
+	end
+end
+
+local function iconRoom(held,side)
+	local crest,class=held.faction~=nil,held.class~=nil
+	return(crest and side+(class and CREST_GAP or NAME_GAP)or 0)+(class and side+NAME_GAP or 0)
+end
+
+local function charWords(held)
+	return held.name..(held.level and(" "..A.tinted("("..held.level..")",A.color("dim")))or"")
+end
+
+local function paintTypes(half,row,held,x,y,length,height)
+	local n=#held.types
+	length=math.max(length,2*n-1)
+	local room,left=length-(n-1),held.deaths
+	for i,kind in ipairs(held.types)do
+		local part=row.parts[i]or texture(half)
+		row.parts[i]=part
+		local w=i==n and room or math.min(math.max(1,math.floor(room*kind.count/left+0.5)),room-(n-i))
+		part:SetSize(w,height)
+		A.paint(part,A.typeEntry(kind.key))
+		at(part,half,x,y)
+		part.count=kind.count
+		part:Show()
+		x,room,left=x+w+1,room-w,left-kind.count
+	end
+	for i=n+1,#row.parts do
+		row.parts[i]:Hide()
+	end
+	row.hover.name,row.hover.types=held.name,held.types
+	return length
+end
+
 local function paintCharTable(half,records,stats,width,top,bottom)
 	local rows=A.aboutCharacters(records,stats)
-	local room=math.floor((bottom-GAP-top-TABLE_HEAD-TABLE_ROW)/TABLE_ROW)
+	local space=bottom-GAP-top-TABLE_HEAD-TABLE_NAMES
+	local form=#rows*TABLE_TALL.row<=space and TABLE_TALL or TABLE_SHORT
+	local room=math.floor(space/form.row)
 	local fit=#rows<=room and#rows or math.max(room-1,0)
 	local show=#rows>0 and fit>0
-	setShown(half.charHeading,show)
-	for _,fs in pairs(half.charCols)do
-		setShown(fs,show)
-	end
 	local right,edges=PAD+width,{}
 	for i=#TABLE_COLS,1,-1 do
 		edges[i]=right
 		right=right-TABLE_COLS[i].width
 	end
-	local nameW=right-PAD-GAP
+	local rest,widest=right-PAD-GAP,NAME_MIN
+	if not half.charMeasure then
+		half.charMeasure=text(half,"cardText")
+		half.charMeasure:Hide()
+	end
+	for i=1,fit do
+		widest=math.max(widest,math.ceil(A.measureText(half.charMeasure,charWords(rows[i])))+2+iconRoom(rows[i],form.icon))
+	end
+	local nameW=math.min(widest,rest-GAP-TYPES_MIN)
+	local types=nameW>=NAME_MIN
+	nameW=types and nameW or rest
+	local typesX=PAD+nameW+GAP
+	local typesW=PAD+rest-typesX
+	setShown(half.charHeading,show)
+	for key,fs in pairs(half.charCols)do
+		setShown(fs,show and(key~="types"or types))
+	end
 	local drawn=0
 	if show then
 		at(half.charHeading,half,PAD,top)
 		local y=top+TABLE_HEAD
 		at(half.charCols.char,half,PAD,y)
 		half.charCols.char:SetWidth(nameW)
+		at(half.charCols.types,half,typesX,y)
 		for i,col in ipairs(TABLE_COLS)do
 			local fs=half.charCols[col.key]
 			fs:ClearAllPoints()
@@ -585,48 +692,69 @@ local function paintCharTable(half,records,stats,width,top,bottom)
 			fs:SetWidth(col.width-4)
 		end
 		for i=1,fit do
-			local row=rows[i]
-			local cells=half.charRows[i]
-			if not cells then
-				cells={char=text(half,"body")}
-				for _,col in ipairs(TABLE_COLS)do
-					cells[col.key]=text(half,"numberSmall","RIGHT")
-				end
-				half.charRows[i]=cells
+			local held,row=rows[i],half.charRows[i]
+			if not row then
+				row=buildCharRow(half)
+				half.charRows[i]=row
 			end
-			local ry=y+i*TABLE_ROW
-			cells.char:SetText(row.name)
-			cells.char:SetTextColor(A.classTint(row.class))
-			at(cells.char,half,PAD,ry)
-			cells.char:SetWidth(nameW)
+			hideCharRow(row)
+			local ry=y+TABLE_NAMES+(i-1)*form.row
+			local function middle(size)
+				return ry+math.floor((form.row-size)/2)
+			end
+			if form==TABLE_TALL then
+				at(row.line,half,PAD,ry)
+				row.line:SetWidth(width)
+				row.line:Show()
+			end
+			local x=PAD
+			local crest=A.drawCrest(row.crest,held.faction)
+			local class=A.drawClassIcon(row.class,held.class)
+			for _,icon in ipairs({{crest,row.crest,class and CREST_GAP or NAME_GAP},{class,row.class,NAME_GAP}})do
+				if icon[1]then
+					icon[2]:SetSize(form.icon,form.icon)
+					at(icon[2],half,x,middle(form.icon))
+					x=x+form.icon+icon[3]
+				end
+			end
+			row.char:SetText(charWords(held))
+			row.char:SetTextColor(A.classTint(held.class))
+			at(row.char,half,x,middle(A.fontSize("cardText")))
+			row.char:SetWidth(nameW-(x-PAD))
+			row.char:Show()
+			if types then
+				local length=math.floor(typesW*held.deaths/rows[1].deaths+0.5)
+				length=paintTypes(half,row,held,typesX,middle(form.bar),length,form.bar)
+				at(row.hover,half,typesX,ry)
+				row.hover:SetSize(length,form.row)
+				row.hover:Show()
+			end
 			local figures={
-				deaths=tostring(row.deaths),
-				level=row.level and tostring(row.level)or"",
-				last=row.at and A.clockShort(row.at)or"",
-				pace=row.pace and A.shortSpan(row.pace)or"",
+				deaths=tostring(held.deaths),
+				last=held.at and A.clockShort(held.at)or"",
+				pace=held.pace and A.shortSpan(held.pace)or"",
 			}
 			for c,col in ipairs(TABLE_COLS)do
-				local fs=cells[col.key]
+				local fs=row[col.key]
 				fs:SetText(figures[col.key])
 				fs:ClearAllPoints()
-				fs:SetPoint("TOPRIGHT",half,"TOPLEFT",edges[c],-ry)
+				fs:SetPoint("TOPRIGHT",half,"TOPLEFT",edges[c],-middle(A.fontSize(col.role)))
 				fs:SetWidth(col.width-4)
+				fs:Show()
 			end
 			drawn=i
 		end
 	end
-	for i,cells in ipairs(half.charRows)do
-		for _,fs in pairs(cells)do
-			setShown(fs,i<=drawn)
-		end
+	for i=drawn+1,#half.charRows do
+		hideCharRow(half.charRows[i])
 	end
 	local more=show and(#rows-fit)or 0
 	setShown(half.charMore,more>0)
 	if more>0 then
 		half.charMore:SetText(("and %d more"):format(more))
-		at(half.charMore,half,PAD,top+TABLE_HEAD+(fit+1)*TABLE_ROW)
+		at(half.charMore,half,PAD,top+TABLE_HEAD+TABLE_NAMES+fit*form.row+2)
 	end
-	return drawn,more
+	return drawn,more,show and form.row or nil
 end
 
 local function paintRight(half,records,stats,width,top,bottom)
@@ -662,8 +790,8 @@ local function paintRight(half,records,stats,width,top,bottom)
 	end
 	half.bottom=y+lines*(cardH+GAP)
 	half.columns=#shown>0 and cols or nil
-	local charRows,charMore=paintCharTable(half,records,stats,inner,half.bottom,bottom)
-	return rows,half.columns,charRows,charMore
+	local charRows,charMore,charRowH=paintCharTable(half,records,stats,inner,half.bottom,bottom)
+	return rows,half.columns,charRows,charMore,charRowH
 end
 
 function A.paintAboutPage(host)
@@ -688,12 +816,12 @@ function A.paintAboutPage(host)
 			A.drop("paint:about/left",a)
 		end
 	end
-	local rightOk,rows,cols,charRows,charMore=false,nil,nil,nil,nil
+	local rightOk,rows,cols,charRows,charMore,charRowH=false,nil,nil,nil,nil,nil
 	if about.right then
 		local left=about.left or{}
-		local ok,res,c,cr,cm=pcall(paintRight,about.right,records,stats,width,left.headBottom or 68,left.footTop or(height-56))
+		local ok,res,c,cr,cm,ch=pcall(paintRight,about.right,records,stats,width,left.headBottom or 68,left.footTop or(height-56))
 		if ok then
-			rightOk,rows,cols,charRows,charMore=true,res,c,cr,cm
+			rightOk,rows,cols,charRows,charMore,charRowH=true,res,c,cr,cm,ch
 		else
 			A.drop("paint:about/right",res)
 		end
@@ -716,6 +844,7 @@ function A.paintAboutPage(host)
 		recordCols=cols,
 		byCharRows=charRows,
 		byCharMore=charMore,
+		rowHeight=charRowH,
 	},"data")
 	return leftOk or rightOk
 end

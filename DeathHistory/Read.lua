@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -185,20 +185,23 @@ function A.ruleset()
 	return pvp and"pvp"or rp and"rp"or"normal"
 end
 
-local function surnameClient()
-	local info=C_PlayerInfo
-	return type(info)=="table"and type(info.ShouldDisplaySurname)=="function"
+function A.surnameClient()
+	return A.clientFlavor()=="forever"
 end
 
 function A.nameChar(chars,guid)
 	local c=type(chars[guid])=="table"and chars[guid]or{}
 	c.name=str((A.ask(UnitName,"player")))or c.name
-	if surnameClient()then
+	if A.surnameClient()then
 		c.surname=str((A.askSecond(UnitName,"player")))or c.surname
 	end
 	c.realm=nil
 	c.class=str((A.askSecond(UnitClass,"player")))or c.class
 	c.race=str((A.askSecond(UnitRace,"player")))or c.race
+	local faction=str((A.ask(UnitFactionGroup,"player")))
+	if faction=="Alliance"or faction=="Horde"then
+		c.faction=faction
+	end
 	chars[guid]=c
 	return c
 end

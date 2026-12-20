@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -187,7 +187,7 @@ function A.tooltipSample()
 		tooltip:SetPoint("CENTER",UIParent,"CENTER",0,0)
 	end
 	local r,g,b=A.rgb("text")
-	tooltip:SetText(A.capturedKillerName(rec)or"Unknown",r,g,b,1,false)
+	tooltip:SetText(A.killerLabel(rec,true)or"Unknown",r,g,b,1,false)
 	local key=A.killerKey(rec.killer)
 	local index=key and A.killerIndex(A.db())
 	local n=A.tooltipBlock(tooltip,index and index[key])

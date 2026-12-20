@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -6,7 +6,9 @@
 local _,A=...
 
 local TOAST_POINT,TOAST_X,TOAST_Y="TOP",0,-190
-local TOAST_EDGE=3
+local TOAST_W,TOAST_H,TOAST_EDGE,WASH_SHARE,WASH_ALPHA=380,82,3,0.75,0.2
+local LEFT,RIGHT,LINE_Y,GAP=13,9,{6,21,45,62},8
+local NAME_ICON,NAME_ICON_ROOM=19,25
 
 A.BACK={
 	corpse="Back at your body",
@@ -16,8 +18,9 @@ A.BACK={
 }
 
 local PREVIEW={
-	killer={kind="creature",name="Sample killer"},
+	killer={kind="creature",name="Sample killer",amount=350},
 	zone="Durotar",subzone="Razor Hill",
+	recap={{event="SWING_DAMAGE",amount=350}},
 	after={how="spirit-healer",seconds=95},
 }
 
@@ -91,33 +94,87 @@ local function killerCount(rec)
 	return index[key]and index[key].count or 0
 end
 
-function A.toastLines(rec,colored)
+local function charOf(rec)
+	local db=A.db()
+	local c=db and type(db.chars)=="table"and rec.char and db.chars[rec.char]or nil
+	return type(c)=="table"and c or nil
+end
+
+local function repeats(rec)
+	local n=not A.typedKiller(rec)and killerCount(rec)or nil
+	return n and n>1 and n or nil
+end
+
+function A.toastLines(rec)
 	local first="Killed by something"
 	local name=A.killerName(rec)
 	if name then
-		local class=A.killerClass(rec)
-		first="Killed by "..(class and A.tone(colored,name,A.classTint(class))or name)
-		local n=not A.typedKiller(rec)and killerCount(rec)or nil
-		if n and n>1 then
-			first=first..", the "..A.tone(colored,A.ordinal(n),A.color("figureBad")).." time"
-		end
+		local n=repeats(rec)
+		first="Killed by "..name..(n and(", the "..A.ordinal(n).." time")or"")
 	end
 	local place=(rec.zone or"an unknown zone")..(rec.subzone and(", "..rec.subzone)or"")
 	local second=place.." ("..A.typeLabel(rec)..")"
-	local db=A.db()
-	local c=db and type(db.chars)=="table"and rec.char and db.chars[rec.char]or nil
-	if type(c)=="table"then
-		local who,class=A.charName(c),type(c.class)=="string"and c.class or nil
-		if who then
-			second=second..", "..A.tone(colored,who,A.classTint(class))
-		end
+	local who=A.charName(charOf(rec))
+	if who then
+		second=second..", "..who
 	end
 	local after=type(rec.after)=="table"and rec.after or{}
 	local back=A.BACK[after.how]or"Back to life"
 	if after.seconds then
-		back=back.." after "..A.tone(colored,A.span(after.seconds),A.color("figureTime"))
+		back=back.." after "..A.span(after.seconds)
 	end
 	return first,second,back
+end
+
+function A.toastCard(rec)
+	local out={kind=A.classify(rec),typeText=A.typeLabel(rec),class=A.killerClass(rec)}
+	out.name,out.named=A.killerHeading(rec,"Something")
+	out.environment=not A.typedKiller(rec)and type(rec.killer)=="table"and rec.killer.kind=="environment"
+	local n=repeats(rec)
+	out.count=n and("the "..A.tinted(A.ordinal(n),A.color("figureBad")).." time")or nil
+	out.place=rec.zone and(rec.zone..(rec.subzone and rec.subzone~=rec.zone and(", "..rec.subzone)or""))or rec.subzone
+	local c=charOf(rec)
+	out.who,out.whoClass=A.charName(c),c and A.str(c.class)or nil
+	local after=type(rec.after)=="table"and rec.after or{}
+	if A.BACK[after.how]then
+		out.back=A.BACK[after.how]
+			..(after.seconds and(" after "..A.tinted(A.shortSpan(after.seconds),A.color("figureTime")))or"")
+	end
+	local amount,hit=A.killingBlow(rec)
+	out.blow=amount and(A.tinted(A.grouped(amount),A.color("figureBad")).." "..hit)or nil
+	return out
+end
+
+local function paintLine(f,i,left,right,lead,tail)
+	local line=f.lines[i]
+	line.left:SetText(left or"")
+	line.right:SetText(right or"")
+	local inner=TOAST_W-LEFT-RIGHT
+	local w=line.right:GetUnboundedStringWidth()
+	w=right and type(w)=="number"and math.min(math.ceil(w)+1,math.floor(inner/2))or 0
+	line.right:SetWidth(math.max(w,1))
+	line.left:ClearAllPoints()
+	line.left:SetPoint("TOPLEFT",f,"TOPLEFT",LEFT+(lead or 0),-LINE_Y[i])
+	line.left:SetWidth(inner-(lead or 0)-(w>0 and w+(tail or 0)+GAP or 0))
+end
+
+local function paintToast(f,rec)
+	local d=A.toastCard(rec)
+	local entry=A.typeEntry(d.kind)
+	A.paint(f.edge,entry)
+	A.paintWash(f.wash,entry,WASH_ALPHA)
+	A.paint(f.lines[1].right,entry,"text")
+	paintLine(f,1,"KILLED BY",d.typeText:upper())
+	local name=f.lines[2].left
+	A.styleRole(name,d.environment and"headingItalic"or"headingLarge",d.environment and"typeEnvironment"or d.named and"text"or"dim")
+	if d.class then
+		name:SetTextColor(A.classTint(d.class))
+	end
+	paintLine(f,2,d.name,d.count,A.drawClassIcon(f.icon,d.class)and NAME_ICON_ROOM or 0)
+	local who=f.lines[3].right
+	who:SetTextColor(A.classTint(d.whoClass))
+	paintLine(f,3,d.place,d.who,0,A.nameIcon(f,who,"class",d.who and d.whoClass))
+	paintLine(f,4,d.back,d.blow)
 end
 
 local function uiState(create)
@@ -295,7 +352,7 @@ end
 local function build()
 	local f=CreateFrame("Frame",nil,UIParent)
 	f:Hide()
-	f:SetSize(380,66)
+	f:SetSize(TOAST_W,TOAST_H)
 	placeToast(f)
 	f:SetFrameStrata("HIGH")
 	f:SetClampedToScreen(true)
@@ -305,18 +362,31 @@ local function build()
 	local back=f:CreateTexture(nil,"BACKGROUND")
 	back:SetAllPoints(f)
 	A.paint(back,"toastGround")
+	for _,side in ipairs(A.hairlineEdges(f))do
+		A.paint(side,"hairline")
+	end
+	f.wash=f:CreateTexture(nil,"BORDER")
+	f.wash:SetPoint("TOPLEFT",f,"TOPLEFT",TOAST_EDGE,-1)
+	f.wash:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",TOAST_EDGE,1)
+	f.wash:SetWidth(math.floor(TOAST_W*WASH_SHARE))
 	f.edge=f:CreateTexture(nil,"ARTWORK")
 	f.edge:SetPoint("TOPLEFT",f,"TOPLEFT",0,0)
 	f.edge:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",0,0)
 	f.edge:SetWidth(TOAST_EDGE)
 	f.lines={}
-	for i=1,3 do
-		local fs=A.roleText(f,i==1 and"heading"or"bodyMedium","OVERLAY")
-		fs:SetPoint("TOPLEFT",f,"TOPLEFT",12,-8-(i-1)*17)
-		fs:SetWidth(356)
-		fs:SetWordWrap(false)
-		f.lines[i]=fs
+	for i,role in ipairs({"label","headingLarge","body","body"})do
+		local right=i==1 and"label"or"body"
+		local line={left=A.roleText(f,role,"OVERLAY"),right=A.roleText(f,right,"OVERLAY","RIGHT")}
+		line.left:SetWordWrap(false)
+		line.right:SetWordWrap(false)
+		line.right:SetPoint("TOPRIGHT",f,"TOPRIGHT",-RIGHT,-LINE_Y[i]-(i==2 and 5 or 0))
+		f.lines[i]=line
 	end
+	A.styleRole(f.lines[1].left,"label","labelMuted")
+	f.icon=f:CreateTexture(nil,"ARTWORK")
+	f.icon:SetSize(NAME_ICON,NAME_ICON)
+	f.icon:SetPoint("TOPLEFT",f,"TOPLEFT",LEFT,-LINE_Y[2])
+	f.icon:Hide()
 	f:SetScript("OnMouseDown",onMouseDown)
 	f:SetScript("OnMouseUp",onClick)
 	f:SetScript("OnDragStart",onDragStart)
@@ -348,11 +418,7 @@ function A.toast(rec,forced,preview)
 		rec=PREVIEW
 	end
 	placeToast(toast)
-	local a,b,c=A.toastLines(rec,true)
-	toast.lines[1]:SetText(a)
-	toast.lines[2]:SetText(b)
-	toast.lines[3]:SetText(c)
-	A.paint(toast.edge,A.typeEntry(A.classify(rec)))
+	paintToast(toast,rec)
 	toast.rec=(not preview)and rec or nil
 	toast.moved=nil
 	token=token+1
