@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -147,23 +147,23 @@ function A.classify(rec)
 end
 
 A.TYPE_LABELS={
-	battleground="battleground",
-	arena="arena",
-	environment="environment",
-	dungeon="dungeon",
-	raid="raid",
-	worldpvp="world PvP",
-	worldpve="open-world PvE",
-	unknown="unknown",
+	battleground="Battleground",
+	arena="Arena",
+	environment="Environment",
+	dungeon="Dungeon",
+	raid="Raid",
+	worldpvp="World PvP",
+	worldpve="Open-world PvE",
+	unknown="Unknown",
 }
 
 A.TYPE_SHORT={
 	battleground="BG",
-	arena="arena",
-	environment="env",
-	dungeon="dungeon",
-	raid="raid",
+	arena="Arena",
+	environment="Env",
+	dungeon="Dungeon",
+	raid="Raid",
 	worldpvp="PvP",
 	worldpve="PvE",
-	unknown="unknown",
+	unknown="Unknown",
 }

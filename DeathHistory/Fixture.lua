@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -33,14 +33,14 @@ local NAMES={
 }
 
 local CHARS={
-	{guid="Player-4001-00000E01",class="WARLOCK",race="Human",surname="Thornwick",level=22,author=true},
-	{guid="Player-4001-00000E02",class="MAGE",race="Dwarf",surname="Ashgrove",level=31},
-	{guid="Player-4001-00000E03",class="PRIEST",race="NightElf",surname="Duskmere",level=38},
+	{guid="Player-4001-00000E01",class="WARLOCK",race="Human",faction="Alliance",surname="Thornwick",level=22,author=true},
+	{guid="Player-4001-00000E02",class="MAGE",race="Dwarf",faction="Alliance",surname="Ashgrove",level=31},
+	{guid="Player-4001-00000E03",class="PRIEST",race="NightElf",faction="Alliance",surname="Duskmere",level=38},
 }
 
 local ZONES={
-	{mapID=1431,zone="Duskwood",subzones={"Raven Hill","Twilight Grove","Darkshire"}},
-	{mapID=1437,zone="Wetlands",subzones={"Menethil Harbor","Dun Modr","Sundown Marsh"}},
+	{mapID={forever=1431,retail=47},zone="Duskwood",subzones={"Raven Hill","Twilight Grove","Darkshire"}},
+	{mapID={forever=1437,retail=56},zone="Wetlands",subzones={"Menethil Harbor","Dun Modr","Sundown Marsh"}},
 }
 
 local CREATURES={
@@ -83,7 +83,18 @@ local BUILDS={
 		{string="BoEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPriB",loadout="Solo Shadow"}}},
 }
 
-local function buildFor(i,ci)
+local CLASS_IDS={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,DEATHKNIGHT=6,SHAMAN=7,
+	MAGE=8,WARLOCK=9,MONK=10,DRUID=11,DEMONHUNTER=12,EVOKER=13}
+
+local function clientSpec(classToken)
+	local ok,id,name=pcall(A.classSpec,CLASS_IDS[classToken],1)
+	if ok and A.readable(id)and type(id)=="number"and id~=0 and A.readable(name)and type(name)=="string"and name~=""then
+		return id,name
+	end
+	return nil
+end
+
+local function buildFor(i,ci,spec)
 	if i%10==5 then
 		return nil
 	elseif i%10==7 then
@@ -91,8 +102,8 @@ local function buildFor(i,ci)
 	end
 	local held=BUILDS[ci]
 	local b=held.builds[i%3==0 and 2 or 1]
-	return{string=b.string,loadout=i%4~=1 and b.loadout or nil,spec=held.spec,
-		specName=held.specName,pvp={}}
+	return{string=b.string,loadout=i%4~=1 and b.loadout or nil,spec=spec.id,
+		specName=spec.name,pvp={}}
 end
 
 local SPELL_SCHOOL={[6603]=1,[9532]=8,[8599]=1,[133]=4,[19428]=4}
@@ -171,7 +182,7 @@ end
 
 local function place(roll,rec,zoneIndex)
 	local z=ZONES[zoneIndex]
-	rec.mapID,rec.zone,rec.subzone=z.mapID,z.zone,z.subzones[roll(#z.subzones)]
+	rec.mapID,rec.zone,rec.subzone=z.mapID[A.clientFlavor()],z.zone,z.subzones[roll(#z.subzones)]
 	rec.x=(1000+roll(8000))/10000
 	rec.y=(1000+roll(8000))/10000
 	rec.instanceType="none"
@@ -236,9 +247,8 @@ local function fill(roll,rec,kind)
 end
 
 local function authorChar()
-	local config=type(A.UI_CONFIG)=="table"and A.UI_CONFIG or{}
-	local held=type(config.author)=="table"and config.author.forever or nil
-	if type(held)~="table"or type(held.name)~="string"then
+	local held=A.authorCharacter()
+	if not held then
 		return nil
 	end
 	return held.name:match("^(%S+)"),held.name:match("^%S+%s+(.+)$"),held.class
@@ -247,8 +257,9 @@ end
 function A.fixtureDeaths()
 	local roll=sequence(SEED)
 	local deaths,chars={},{}
-	local level,played={},{}
+	local level,played,specs={},{},{}
 	local authorName,authorSurname,authorClass=authorChar()
+	local surnames=A.surnameClient()
 	for i,c in ipairs(CHARS)do
 		level[i],played[i]=c.level,3600*(20+i*15)
 		local own=c.author and authorName~=nil
@@ -256,8 +267,13 @@ function A.fixtureDeaths()
 		if own then
 			surname=authorSurname
 		end
+		if not surnames then
+			surname=nil
+		end
 		chars[c.guid]={name=own and authorName or NAMES[i],class=own and authorClass or c.class,race=c.race,
-			surname=surname,playedFirst=played[i]}
+			faction=c.faction,surname=surname,playedFirst=played[i]}
+		local specID,specName=clientSpec(chars[c.guid].class)
+		specs[i]={id=specID or BUILDS[i].spec,name=specName or BUILDS[i].specName}
 	end
 	for i,kind in ipairs(PLAN)do
 		local ci=roll(#CHARS)
@@ -275,7 +291,7 @@ function A.fixtureDeaths()
 		}
 		fill(roll,rec,kind)
 		recapFor(i,rec,kind)
-		rec.build=buildFor(i,ci)
+		rec.build=buildFor(i,ci,specs[ci])
 		if rec.group==0 and i%5==0 then
 			rec.group=2+(i/5)%4
 		end

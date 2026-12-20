@@ -24,11 +24,14 @@ companion app.
 ## What it does
 
 - Every death goes into one journal, newest first, with its killer, zone, level and type. Narrow it by
-  kind of death, by character or by search, and open any death to see where it happened, your build,
-  your group, your gear's durability and how you came back. A band over the list counts the deaths you're
-  looking at, today's, your longest time alive, how long you've been dead and your top killer.
+  kind of death, by character or by search, and pick any death to see it as a card: what killed you,
+  where it happened, the killing blow, your build, your group, your gear's durability and how you came
+  back. Class icons stand beside your characters and the players who killed you. A band over the list
+  counts the deaths you're looking at, today's, your longest time alive, how long you've been dead and
+  your top killer.
 - The game's Death Recap is kept with each death: the hits that killed you, newest first, the total
-  damage, how long it took and how many enemies were on you.
+  damage, how long it took and how many enemies were on you. Each hit has a bar, longer for a harder
+  hit, in the color of its school of magic.
 - The **Instances** tab gives each dungeon and raid you died in a card. Pick one to see its bosses, when
   you died there, each death and its recap; click a boss to narrow it to that boss.
 - The **Stats** tab answers what kills you most, where, at what level and at what hour, how long you
@@ -130,7 +133,7 @@ section.
 Blizzard decides what an addon can read at a death. Your health just before you died and your buffs and
 debuffs aren't saved, since addons can't read them then. The Death Recap keeps up to ten hits; a death
 with more saves the ten newest and how many there were. Where the recap holds nothing from this death,
-the killer is your target at the time, shown as "probably", or none at all, and you can type it. A
+the killer is your target at the time, shown as "Probably", or none at all, and you can type it. A
 second death within two seconds of the first, such as one right after a soulstone, isn't saved. The
 count of enemies near you comes from the enemy nameplates shown, so it reads zero with them turned off.
 
@@ -163,4 +166,4 @@ The bundled Barlow Semi Condensed and IBM Plex Mono fonts are under the
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This addon is not affiliated with or
 endorsed by Blizzard.
 
-<!-- reviewed at 0.53.2 -->
+<!-- reviewed at 0.54.3 -->

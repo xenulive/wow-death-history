@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -93,7 +93,7 @@ end
 function A.chartsCharName(guid)
 	local db=A.db()
 	local c=db and type(db.chars)=="table"and type(guid)=="string"and db.chars[guid]or nil
-	return A.charName(c)or"an unnamed character"
+	return A.charName(c)or"Unnamed character"
 end
 
 function A.chartsSinceLine(first,now)
@@ -224,7 +224,7 @@ function A.chartsTypes(records)
 		local segment=byKey[key]
 		if not segment then
 			segment={key=key,count=0,kind=key==PVP and"battleground"or kind,
-				label=key==PVP and"battleground or arena"or A.TYPE_LABELS[kind]}
+				label=key==PVP and"Battleground or arena"or A.TYPE_LABELS[kind]}
 			byKey[key]=segment
 			if key=="unknown"then
 				unknown=segment
@@ -475,7 +475,8 @@ local function paintCharacters(page,records,x,width,y)
 	end
 	local widest=0
 	for i=1,math.min(#characters,#page.characters)do
-		widest=math.max(widest,A.measureText(page.characters[i].name,characters[i].name))
+		local iconRoom=characters[i].classToken and A.nameIconRoom()or 0
+		widest=math.max(widest,A.measureText(page.characters[i].name,characters[i].name)+iconRoom)
 	end
 	local lane=math.min(math.max(CHAR_NAME,math.ceil(widest)+4),width-CHAR_COUNT-16-CHAR_TRACK_MIN)
 	lane=math.max(lane,CHAR_NAME)
@@ -491,8 +492,9 @@ local function paintCharacters(page,records,x,width,y)
 			local _,_,_,shade=A.color("classBar")
 			row.name:SetText(held.name)
 			row.name:SetTextColor(r,g,b)
-			row.name:SetWidth(lane)
-			at(row.name,page,x,y)
+			local room=A.nameIcon(page,row.name,"class",held.classToken)
+			row.name:SetWidth(lane-room)
+			at(row.name,page,x+room,y)
 			row.track:SetSize(barW,CHAR_BAR)
 			at(row.track,page,barX,y+3)
 			row.fill:SetColorTexture(r,g,b,shade)
@@ -507,6 +509,7 @@ local function paintCharacters(page,records,x,width,y)
 			y=y+CHAR_ROW
 		else
 			showAll(parts,false)
+			A.nameIcon(page,row.name)
 			row.name:SetText("")
 			row.count:SetText("")
 			row.total=nil

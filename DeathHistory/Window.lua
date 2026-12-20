@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -44,7 +44,7 @@ local RECT_SURFACES={
 	recap=function()return A.recapTipShown()end,
 	toast=function()return A.toastFrame()end,
 	tooltip=function()return A.tooltipSampleShown()end,
-	map=function()return type(WorldMapFrame)=="table"and WorldMapFrame or nil end,
+	map=function()return type(WorldMapFrame)=="table"and WorldMapFrame.ScrollContainer or nil end,
 	settings=function()return type(SettingsPanel)=="table"and SettingsPanel or nil end,
 	minimap=function()return A.minimapButtonFrame()end,
 	minimaptip=function()return A.minimapTipShown()end,

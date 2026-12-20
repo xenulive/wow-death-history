@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -139,6 +139,18 @@ function A.killerName(rec)
 	return A.capturedKillerName(rec)
 end
 
+function A.killerLabel(rec,captured)
+	if not captured and A.typedKiller(rec)then
+		return A.killerName(rec)
+	end
+	local name=A.capturedKillerName(rec)
+	local k=rec.killer
+	if name and(not k.name or k.from=="target")then
+		return(name:gsub("^%l",string.upper))
+	end
+	return name
+end
+
 function A.killerClass(rec,captured)
 	local k=rec.killer
 	if type(k)~="table"or k.kind~="player"or(not captured and A.typedKiller(rec))then
@@ -169,37 +181,39 @@ local HOW={
 	self="came back on their own",
 }
 
-function A.detailLines(rec,colored)
+local function charOf(rec)
+	local db=A.db()
+	local chars=db and db.chars
+	local char=type(chars)=="table"and rec.char and chars[rec.char]or nil
+	return type(char)=="table"and char or nil
+end
+
+function A.detailLines(rec)
 	local lines={}
 	local function add(label,text)
 		lines[#lines+1]={label=label,text=text}
 	end
-	local function dim(text)
-		return A.tone(colored,text,A.color("dim"))
-	end
 
-	local head=("death #%d"):format(rec.id)
+	local head=("Death #%d"):format(rec.id)
 	local when=stamp(rec.at)
 	if when then
 		head=head..", "..when
 	end
-	add(nil,head..", "..A.tone(colored,A.typeLabel(rec),A.typeColor(A.classify(rec)))
-		..(rec.simulated and", simulated"or""))
+	add(nil,head..", "..A.typeLabel(rec)..(rec.simulated and", simulated"or""))
 
 	local k=rec.killer
 	if A.typedKiller(rec)then
-		add("Killer",A.killerName(rec))
+		add("Killer",A.killerLabel(rec))
 	elseif type(k)=="table"then
-		local class=A.killerClass(rec)
-		local line=class and A.tone(colored,A.killerName(rec),A.classTint(class))or A.killerName(rec)
+		local line=A.killerLabel(rec)
 		if k.creatureID then
-			line=line..", "..dim("creature "..k.creatureID)
+			line=line..", creature "..k.creatureID
 		end
 		if k.amount then
-			line=line..", "..A.tone(colored,k.amount,A.color("figureBad")).." damage"
+			line=line..", "..k.amount.." damage"
 		end
 		if k.spellId then
-			line=line..", "..dim("spell "..k.spellId)
+			line=line..", spell "..k.spellId
 		end
 		add("Killer",line)
 	else
@@ -217,24 +231,18 @@ function A.detailLines(rec,colored)
 		where=where..", fighting "..rec.encounter.name
 	end
 	if rec.x and rec.y then
-		where=where..", at "..dim(("%.2f, %.2f"):format(rec.x*100,rec.y*100))
+		where=where..(", at %.2f, %.2f"):format(rec.x*100,rec.y*100)
 	else
 		where=where..", position missing, "..reason(rec,"x")
 	end
 	add("Where",where)
 
 	local db=A.db()
-	local chars=db and db.chars
-	local char=type(chars)=="table"and rec.char and chars[rec.char]or nil
-	local token=type(char)=="table"and type(char.class)=="string"and char.class or nil
-	local class=token and A.tone(colored,classWord(token),A.classTint(token))
-	local name=A.charName(char)
-	local who={}
-	if name then
-		who[1]=A.tone(colored,name,A.classTint(token))
-	end
+	local char=charOf(rec)
+	local class=char and A.str(char.class)and classWord(char.class)
+	local who={A.charName(char)}
 	if rec.level then
-		who[#who+1]="Level "..A.tone(colored,rec.level,A.color("figureLevel"))..(class and(" "..class)or"")
+		who[#who+1]="Level "..rec.level..(class and(" "..class)or"")
 	elseif class then
 		who[#who+1]=class
 	end
@@ -263,9 +271,7 @@ function A.detailLines(rec,colored)
 			if m.level then
 				about[#about+1]=tostring(m.level)
 			end
-			local memberClass=type(m.class)=="string"and m.class or nil
-			members[i]=A.tone(colored,m.name or"someone",A.classTint(memberClass))
-				..(#about>0 and(" "..dim("("..table.concat(about," ")..")"))or"")
+			members[i]=(m.name or"someone")..(#about>0 and(" ("..table.concat(about," ")..")")or"")
 		end
 		add("Group",table.concat(members,", "))
 	end
@@ -295,21 +301,19 @@ function A.detailLines(rec,colored)
 		add("After","simulated, no return to life")
 	elseif type(after)=="table"and after.how then
 		add("After",(HOW[after.how]or after.how)
-			..(after.seconds and(", "..A.tone(colored,A.span(after.seconds),A.color("figureTime")).." dead")or""))
+			..(after.seconds and(", "..A.span(after.seconds).." dead")or""))
 	elseif db and type(db.open)=="table"and db.open.id==rec.id then
 		add("After","not back to life yet")
 	else
 		add("After","not recorded")
 	end
 
-	local recap=A.recapText(rec,colored)
+	local recap=A.recapText(rec)
 	if recap then
 		add("Recap",recap)
 	end
 	return lines
 end
-
-local SCHOOLS={[1]="Physical",[2]="Holy",[4]="Fire",[8]="Nature",[16]="Frost",[32]="Shadow",[64]="Arcane"}
 
 local function grouped(n)
 	local s=("%d"):format(math.floor(n))
@@ -332,21 +336,14 @@ local function hitName(e)
 	return A.str((A.ask(getName,e.spellId)))or("spell "..e.spellId)
 end
 
-local function hitTone(colored,e,text)
-	if e.event=="SWING_DAMAGE"then
-		return text
-	end
-	return A.tone(colored,text,A.schoolColor(e.school))
-end
-
-local function recapHead(rec,colored)
+local function recapHead(rec)
 	local damage=rec.damage
 	if type(damage)~="table"then
 		return nil
 	end
 	local head="damage"
 	if damage.total then
-		head=(damage.partial and"at least "or"")..A.tone(colored,grouped(damage.total),A.color("figureBad")).." damage"
+		head=(damage.partial and"at least "or"")..grouped(damage.total).." damage"
 	end
 	if damage.seconds and#rec.recap>1 then
 		head=head..(" in %.1f s"):format(damage.seconds)
@@ -366,109 +363,193 @@ local function recapHead(rec,colored)
 	return head
 end
 
-function A.recapText(rec,colored)
+function A.recapText(rec)
 	if type(rec.recap)~="table"or#rec.recap==0 then
 		return nil
 	end
 	local hits={}
 	for i,e in ipairs(rec.recap)do
-		hits[i]=hitTone(colored,e,hitName(e)..(e.amount and(" "..e.amount)or""))
+		hits[i]=hitName(e)..(e.amount and(" "..e.amount)or"")
 	end
 	local list=table.concat(hits,", ")
-	local head=recapHead(rec,colored)
+	local head=recapHead(rec)
 	if not head then
 		return list
 	end
 	return head..": "..list
 end
 
-local function recapHeading(rec,colored)
+local function recapTotal(rec)
 	local damage=type(rec.damage)=="table"and rec.damage or nil
-	local parts={}
 	if damage and damage.total then
-		parts[1]=(damage.partial and"at least "or"")..A.tone(colored,grouped(damage.total),A.color("figureBad"))
+		return(damage.partial and"at least "or"")..grouped(damage.total)
 	end
-	if damage and damage.seconds and#rec.recap>1 then
-		parts[#parts+1]=("in %.1fs"):format(damage.seconds)
-	end
-	if rec.attackers then
-		parts[#parts+1]=rec.attackers..(rec.attackers==1 and" enemy"or" enemies")
-	end
-	return#parts>0 and table.concat(parts,"  ")or nil
+	return nil
 end
 
-function A.recapColumns(rec,colored)
+local function recapSpan(rec,many)
+	local damage=type(rec.damage)=="table"and rec.damage or nil
+	local parts={}
+	if damage and damage.seconds and(type(rec.recap)~="table"or#rec.recap>1)then
+		parts[1]=("in %.1fs"):format(damage.seconds)
+	end
+	if rec.attackers and not(many and rec.attackers==1)then
+		parts[#parts+1]=rec.attackers..(rec.attackers==1 and" enemy"or" enemies")
+	end
+	return#parts>0 and table.concat(parts,", ")or nil
+end
+
+function A.recapColumns(rec)
 	if type(rec.recap)~="table"or#rec.recap==0 then
 		return nil
 	end
-	local out={hits={},heading=recapHeading(rec,colored)}
-	local least,most,read=nil,nil,0
+	local out={hits={},total=recapTotal(rec),span=recapSpan(rec),top=0}
 	for i,e in ipairs(rec.recap)do
-		local swing=e.event=="SWING_DAMAGE"
-		local name=hitName(e)
 		local amount=type(e.amount)=="number"and e.amount or nil
-		if amount and i>1 then
-			read=read+1
-			least=(least==nil or amount<least)and amount or least
-			most=(most==nil or amount>most)and amount or most
-		end
+		out.top=math.max(out.top,amount or 0)
 		out.hits[i]={
-			name=name,
-			label=(swing and i==1)and"Melee, killing blow"or name,
+			name=hitName(e),
+			source=e.name or((KINDS[e.kind]or"something"):gsub("^%l",string.upper)),
 			amount=amount,
 			age=type(e.age)=="number"and e.age or nil,
-			color=not swing and A.schoolEntry(e.school)or nil,
-			swing=swing,
+			color=e.event~="SWING_DAMAGE"and A.schoolEntry(e.school)or nil,
 			killing=i==1,
 		}
 	end
-	local kill=out.hits[1]
-	local parts={recapHead(rec,colored)}
-	parts[#parts+1]="killed by "..hitTone(colored,rec.recap[1],kill.name)
-		..(kill.amount and(" "..A.tone(colored,tostring(kill.amount),A.color("figureBad")))or"")
-	local rest=#out.hits-1
-	if rest>0 then
-		parts[#parts+1]="then "..count(rest,"hit")
-			..(read>=2 and(" of "..tostring(least).." to "..tostring(most))or"")
-	end
-	out.line=table.concat(parts,", ")
 	return out
 end
 
-function A.recapTooltipRows(rec,colored)
-	if type(rec.recap)~="table"or#rec.recap==0 then
+function A.recapTooltipRows(rec)
+	local cols=A.recapColumns(rec)
+	if not cols then
 		return nil
 	end
-	local rows={}
-	for _,e in ipairs(rec.recap)do
-		local what=hitName(e)
-		local school=e.event~="SWING_DAMAGE"and SCHOOLS[e.school]or nil
-		if school then
-			what=what.." ("..school..")"
-		end
-		rows[#rows+1]={
-			source=e.name or KINDS[e.kind]or"something",
-			hit=hitTone(colored,e,what),
-			amount=e.amount and hitTone(colored,e,tostring(e.amount))or nil,
-			age=e.age and("%.1fs"):format(e.age)or nil,
-		}
-	end
-	local foot
-	local damage=rec.damage
-	if type(damage)=="table"then
-		local parts={}
-		if damage.total then
-			parts[1]=(damage.partial and"at least "or"")..A.tone(colored,grouped(damage.total),A.color("figureBad"))
-				..(damage.maxHealth and(" of "..grouped(damage.maxHealth).." max health")or" damage")
-		end
-		if damage.events then
-			parts[#parts+1]=count(damage.events,"hit")
-		end
-		if#parts>0 then
-			foot=table.concat(parts,", ")
+	local damage=type(rec.damage)=="table"and rec.damage or{}
+	cols.of=cols.total and damage.maxHealth and("of "..grouped(damage.maxHealth).." max health")or nil
+	cols.source=cols.hits[1].source
+	for _,hit in ipairs(cols.hits)do
+		if hit.source~=cols.source then
+			cols.source=nil
+			break
 		end
 	end
-	return{rows=rows,foot=foot}
+	local span=recapSpan(rec,true)
+	local joint=span and(span:find("^in ")and" "or", ")or""
+	cols.foot=count(damage.events or#cols.hits,"hit")..joint..(span or"")
+	return cols
+end
+
+function A.killingBlow(rec)
+	local k=type(rec.killer)=="table"and rec.killer or nil
+	local amount=k and not A.typedKiller(rec)and A.num(k.amount)or nil
+	if not amount then
+		return nil
+	end
+	local hit=type(rec.recap)=="table"and rec.recap[1]
+	return amount,hitName(hit or{spellId=k.spellId})
+end
+
+function A.killerHeading(rec,none)
+	local typed=A.typedKiller(rec)
+	if typed then
+		return typed.." "..A.tinted("(typed)",A.color("dim")),true
+	end
+	local label=A.killerLabel(rec)
+	if label and type(rec.killer)=="table"and rec.killer.from=="target"then
+		return A.tinted("Probably",A.color("dim"))..label:sub(#"Probably"+1),true
+	end
+	return label or none,label~=nil
+end
+
+local HOW_SHORT={resurrected="resurrected"}
+
+function A.deathCard(rec,recapDrawn)
+	local function dim(text)
+		return A.tinted(text,A.color("dim"))
+	end
+	local dot=dim(" \194\183 ")
+	local out={kind=A.classify(rec),typeText=A.typeLabel(rec),killerClass=A.killerClass(rec),tiles={}}
+
+	out.name,out.named=A.killerHeading(rec,"Killer not read")
+
+	local place={rec.zone or dim("Zone not read")}
+	local inst=type(rec.instance)=="table"and A.str(rec.instance.name)or nil
+	for _,part in ipairs({rec.subzone or false,inst or false})do
+		if part and part~=rec.zone and part~=place[#place]then
+			place[#place+1]=part
+		end
+	end
+	out.place=table.concat(place,", ")
+	if rec.x and rec.y then
+		out.place=out.place..dot..dim(("%.0f, %.0f"):format(rec.x*100,rec.y*100))
+	end
+	local when=A.shortTime(rec)
+	out.when=(when and(when..dot)or"")..dim("#"..tostring(rec.id)..(rec.simulated and", simulated"or""))
+
+	local function tile(held)
+		out.tiles[#out.tiles+1]=held
+	end
+	local recap=type(rec.recap)=="table"and rec.recap[1]and rec.recap or nil
+	local blow,blowName=A.killingBlow(rec)
+	if blow then
+		tile({key="blow",label="KILLING BLOW",shortLabel="BLOW",figure=grouped(blow),color="figureBad",
+			note=blowName})
+	else
+		tile({key="blow",label="KILLING BLOW",shortLabel="BLOW",figure="none read",color="dim",
+			note=reason(rec,type(rec.why)=="table"and rec.why.recap and"recap"or"killer")})
+	end
+	local after=type(rec.after)=="table"and rec.after or nil
+	local db=A.db()
+	if after and after.how then
+		tile({key="dead",label="TIME DEAD",figure=after.seconds and A.shortSpan(after.seconds)or"-",
+			color=after.seconds and"figureTime"or"dim",note=HOW[after.how]or after.how,short=HOW_SHORT[after.how]})
+	else
+		tile({key="dead",label="TIME DEAD",figure="-",color="dim",note=rec.simulated and"simulated"
+			or db and type(db.open)=="table"and db.open.id==rec.id and"not back yet"or"not recorded"})
+	end
+	if rec.played or rec.session then
+		local session=rec.session and A.shortSpan(rec.session)
+		tile({key="played",label="PLAYED",figure=rec.played and A.shortSpan(rec.played)or"-",
+			color=rec.played and"text"or"dim",note=session and(session.." this session"),
+			short=session and(session.." session")})
+	end
+	local worn=type(rec.durability)=="table"and rec.durability or nil
+	if worn and A.num(worn.current)and A.num(worn.max)and worn.max>0 then
+		local items=0
+		for _ in pairs(type(rec.gear)=="table"and rec.gear or{})do
+			items=items+1
+		end
+		tile({key="durability",label="DURABILITY",figure=math.floor(worn.current/worn.max*100+0.5).."%",
+			color="text",note=items>0 and count(items,"item")or nil})
+	end
+	local damage=type(rec.damage)=="table"and rec.damage or{}
+	if not recapDrawn and(recap or damage.total)then
+		local span=recapSpan(rec)
+		tile({key="damage",label="DAMAGE TAKEN",shortLabel="DAMAGE",
+			figure=damage.total and(grouped(damage.total)..(damage.partial and"+"or""))or"none read",
+			color=damage.total and"figureBad"or"dim",
+			note=count(damage.events or#(recap or{}),"hit")..(span and(" "..span)or"")})
+	end
+
+	local char=charOf(rec)
+	local class=char and A.str(char.class)or nil
+	if char or rec.level then
+		out.who={name=A.charName(char),class=class,classWord=class and classWord(class),level=rec.level,
+			faction=char and A.str(char.faction)or nil}
+	end
+	local build=type(rec.build)=="table"and rec.build or nil
+	if build then
+		local words=A.talentsString(rec)and(A.str(build.loadout)or A.UNNAMED_BUILD)
+		out.build={text=words or A.talentsLine(rec),unread=not words,spec=words and A.num(build.spec)or nil,
+			specName=words and A.str(build.specName)or nil}
+	end
+	if type(rec.party)=="table"and#rec.party>0 then
+		out.group={}
+		for i,m in ipairs(rec.party)do
+			out.group[i]={name=m.name or"someone",class=A.str(m.class)}
+		end
+	end
+	return out
 end
 
 local REFUSED={

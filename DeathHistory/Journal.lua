@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -36,14 +36,8 @@ local LIST_TOP,ROWS_TOP=-80,-98
 local LIST_GAP=10
 local FOOT_BAND=30
 local DETAIL_RISE=174+FOOT_BAND
-local LIST_X,LIST_RIGHT,DETAIL_TEXT_X=14,18,80
-local DETAIL_WIDE_CUT,DETAIL_SHORT_CUT=96,202
-local DETAIL_LINES=9
-local DETAIL_STEP=15
-local CARD={
-	min=760,width=300,right=16,gap=12,pad=6,rowPad=2,amountGap=8,ageGap=6,
-	sampleAmount="88888",sampleAge="88.8s",mono=0.6,
-}
+local LIST_X,LIST_RIGHT=14,18
+local PANE={min=760,right=16,gap=12,drop=3,least=418}
 local ALL="all"
 local DEATHS,INSTANCES,STATS,ABOUT,SETTINGS="deaths","instances","stats","about","settings"
 local LEFT_TABS={
@@ -199,7 +193,7 @@ local function entryFor(rec,pos,chars)
 	local c=type(chars)=="table"and rec.char and chars[rec.char]or nil
 	local name=A.charName(c)
 	local typeText=A.typeLabel(rec)
-	local killer=A.killerName(rec)
+	local killer=A.killerLabel(rec)
 	local instName=type(rec.instance)=="table"and A.str(rec.instance.name)or nil
 	local bossName=type(rec.encounter)=="table"and A.str(rec.encounter.name)or nil
 	local killerDraw=A.typedKiller(rec)and"typed"
@@ -225,11 +219,11 @@ local function entryFor(rec,pos,chars)
 			when=A.num(rec.at),
 			char=name and name:lower(),
 			level=A.num(rec.level),
-			type=typeText,
+			type=typeText:lower(),
 			killer=killer and killer:lower(),
 			zone=type(rec.zone)=="string"and rec.zone:lower()or nil,
 		},
-		haystack=((killer or"").."\n"..(rec.zone or"").."\n"..(rec.subzone or"").."\n"
+		haystack=((killer or"").."\n"..(name or"").."\n"..(rec.zone or"").."\n"..(rec.subzone or"").."\n"
 			..(instName or"").."\n"..(bossName or"")):lower(),
 	}
 	placeIn(entry,rec)
@@ -373,12 +367,22 @@ local function paintNarrow()
 	end
 end
 
+local function startCell(row,c,kind,value)
+	local cell=row.cells[c]
+	local room=A.nameIcon(row,cell,kind,value)
+	cell:ClearAllPoints()
+	cell:SetPoint("LEFT",row,"LEFT",row.cellX[c]+room,0)
+	cell:SetWidth(row.cellW[c]-room)
+end
+
 local function paintEntry(row,entry)
 	for c,col in ipairs(COLUMNS)do
 		local cell=row.cells[c]
 		cell:SetText(entry.text[col.key]or"")
 		if col.key=="char"then
 			cell:SetTextColor(A.classTint(entry.class))
+			startCell(row,c,"class",entry.class)
+			cell:SetText(journal.charDrawn[entry.text.char]or entry.text.char or"")
 		elseif col.key=="type"then
 			A.paint(cell,A.typeEntry(entry.kind),"text")
 		elseif col.key=="killer"then
@@ -388,6 +392,7 @@ local function paintEntry(row,entry)
 			if entry.killerClass then
 				cell:SetTextColor(A.classTint(entry.killerClass))
 			end
+			startCell(row,c,"class",entry.killerClass)
 		end
 	end
 	if entry.rec==view.selected then
@@ -419,412 +424,78 @@ local function shown(fs,show)
 	end
 end
 
-local windowTip
-
-local recapWindowTip,fillRecapTip
-do
-	local TIP={pad=8,gap=10,rowPad=2,headPad=4}
-
-	local function textWidth(fs,role)
-		local text=fs:GetText()or""
-		local width=fs:GetUnboundedStringWidth()
-		if type(width)~="number"or width<=0 then
-			width=#text*A.fontSize(role)*CARD.mono
-		end
-		return text==""and 0 or math.ceil(width)
-	end
-
-	local function buildTipRow(tip)
-		local row={
-			source=A.roleText(tip,"body","OVERLAY"),
-			hit=A.roleText(tip,"body","OVERLAY"),
-			amount=A.roleText(tip,"numberSmall","OVERLAY","RIGHT"),
-			age=A.roleText(tip,"numberNote","OVERLAY","RIGHT"),
-		}
-		for _,fs in pairs(row)do
-			fs:SetWordWrap(false)
-			fs:Hide()
-		end
-		return row
-	end
-
-	local function buildRecapTip()
-		local tip=CreateFrame("Frame","DeathHistoryRecapTooltip",UIParent)
-		tip:SetFrameStrata("TOOLTIP")
-		tip:SetClampedToScreen(true)
-		tip.ground=tip:CreateTexture(nil,"BACKGROUND")
-		tip.ground:SetAllPoints(tip)
-		A.paint(tip.ground,"recapTipGround")
-		for i,side in ipairs({{"TOPLEFT","TOPRIGHT"},{"BOTTOMLEFT","BOTTOMRIGHT"},{"TOPLEFT","BOTTOMLEFT"},
-			{"TOPRIGHT","BOTTOMRIGHT"}})do
-			local edge=tip:CreateTexture(nil,"BORDER")
-			edge:SetPoint(side[1])
-			edge:SetPoint(side[2])
-			if i<=2 then
-				edge:SetHeight(1)
-			else
-				edge:SetWidth(1)
-			end
-			A.paint(edge,"recapTipEdge")
-		end
-		tip.heading=A.roleText(tip,"label","OVERLAY")
-		tip.heading:SetText("Recap")
-		tip.foot=A.roleText(tip,"body","OVERLAY")
-		tip.foot:SetWordWrap(false)
-		tip.rows={}
-		tip:Hide()
-		return tip
-	end
-
-	function recapWindowTip()
-		if windowTip==nil and type(CreateFrame)=="function"then
-			local ok,frame=pcall(buildRecapTip)
-			if ok then
-				windowTip=frame
-			else
-				A.drop("build:recap",frame)
-			end
-		end
-		return windowTip
-	end
-
-	function fillRecapTip(tip,hover)
-		local recap=hover.rec and A.recapTooltipRows(hover.rec,true)
-		if not recap then
-			return nil
-		end
-		local rowStep,headStep=A.fontSize("body")+TIP.rowPad,A.fontSize("label")+TIP.headPad
-		local w={source=0,hit=0,amount=0,age=0}
-		for i,hit in ipairs(recap.rows)do
-			local row=tip.rows[i]
-			if not row then
-				row=buildTipRow(tip)
-				tip.rows[i]=row
-			end
-			row.source:SetText(hit.source)
-			row.hit:SetText(hit.hit)
-			row.amount:SetText(hit.amount or"")
-			row.age:SetText(hit.age or"")
-			A.paint(row.source,"text","text")
-			A.paint(row.amount,"text","text")
-			A.paint(row.age,"dim","text")
-			w.source=math.max(w.source,textWidth(row.source,"body"))
-			w.hit=math.max(w.hit,textWidth(row.hit,"body"))
-			w.amount=math.max(w.amount,textWidth(row.amount,"numberSmall"))
-			w.age=math.max(w.age,textWidth(row.age,"numberNote"))
-		end
-		local x={source=TIP.pad}
-		x.hit=x.source+w.source+TIP.gap
-		x.amount=x.hit+w.hit+TIP.gap+w.amount
-		x.age=x.amount+TIP.gap+w.age
-		for i,row in ipairs(tip.rows)do
-			local drawn=i<=#recap.rows
-			local y=-(TIP.pad+headStep+(i-1)*rowStep)
-			for _,key in ipairs({"source","hit","amount","age"})do
-				local fs=row[key]
-				fs:ClearAllPoints()
-				if key=="amount"or key=="age"then
-					fs:SetPoint("TOPRIGHT",tip,"TOPLEFT",x[key],y)
-				else
-					fs:SetPoint("TOPLEFT",tip,"TOPLEFT",x[key],y)
-				end
-				fs:SetWidth(w[key]+2)
-				shown(fs,drawn)
-			end
-		end
-		local width=x.age+TIP.pad
-		local height=TIP.pad+headStep+#recap.rows*rowStep+TIP.pad
-		tip.heading:ClearAllPoints()
-		tip.heading:SetPoint("TOPLEFT",tip,"TOPLEFT",TIP.pad,-TIP.pad)
-		A.paint(tip.heading,"cardTitle","text")
-		tip.foot:SetText(recap.foot or"")
-		shown(tip.foot,recap.foot~=nil)
-		if recap.foot then
-			tip.foot:ClearAllPoints()
-			tip.foot:SetPoint("TOPLEFT",tip,"TOPLEFT",TIP.pad,-(height-TIP.pad+TIP.rowPad))
-			A.paint(tip.foot,"dim","text")
-			local footW=textWidth(tip.foot,"body")
-			tip.foot:SetWidth(footW+2)
-			width=math.max(width,footW+2*TIP.pad)
-			height=height+rowStep+TIP.rowPad
-		end
-		tip.owner=hover
-		tip:ClearAllPoints()
-		tip:SetPoint("BOTTOM",hover,"TOP",0,4)
-		tip:SetSize(width,height)
-		tip:Show()
-		return#recap.rows+(recap.foot and 1 or 0)
-	end
-end
-
-local function showRecapTip(hover)
-	local tip=recapWindowTip()
-	if tip then
-		fillRecapTip(tip,hover)
-	end
-end
-
-local function ownedBy(tip,hover)
-	return type(tip)=="table"and tip.owner==hover and tip:IsShown()
-end
-
-local function hideRecapTip(hover)
-	if windowTip and windowTip.owner==hover then
-		windowTip:Hide()
-		windowTip.owner=nil
-	end
-end
-
-local function refreshRecapTip(hover)
-	if ownedBy(windowTip,hover)and not(hover.rec and fillRecapTip(windowTip,hover))then
-		hideRecapTip(hover)
-	end
-end
-
-local function sampleWidth(fs,sample,role)
-	fs:SetText(sample)
-	local width=fs:GetStringWidth()
-	fs:SetText("")
-	if type(width)~="number"or width<=0 then
-		width=#sample*A.fontSize(role)*CARD.mono
-	end
-	return math.ceil(width)
-end
-
-local function cardSlots(f)
-	local m=f.recapMeasure
-	if not m then
-		m={amount=A.roleText(f,"numberSmall","OVERLAY"),age=A.roleText(f,"numberNote","OVERLAY")}
-		f.recapMeasure=m
-	end
-	return sampleWidth(m.amount,CARD.sampleAmount,"numberSmall"),sampleWidth(m.age,CARD.sampleAge,"numberNote")
-end
-
-local function cardRowStep()
-	return A.fontSize("body")+CARD.rowPad
-end
-
-local function cardHeight()
-	return DETAIL_LINES*DETAIL_STEP
-end
-
-local function cardRoom()
-	return math.floor((cardHeight()-2*CARD.pad-DETAIL_STEP)/cardRowStep())
-end
-
-local function buildCardRow(card)
-	local row=CreateFrame("Frame",nil,card)
-	row.wash=row:CreateTexture(nil,"BACKGROUND")
-	row.wash:SetAllPoints(row)
-	A.paint(row.wash,"recapKillWash")
-	row.name=A.roleText(row,"body","OVERLAY")
-	row.amount=A.roleText(row,"numberSmall","OVERLAY","RIGHT")
-	row.age=A.roleText(row,"numberNote","OVERLAY","RIGHT")
-	for _,fs in ipairs({row.name,row.amount,row.age})do
-		fs:SetWordWrap(false)
-	end
-	row:Hide()
-	return row
-end
-
-local function paintCardRow(row,hit,i,x)
-	local step,inner=cardRowStep(),CARD.width-2*CARD.pad
-	local amountW,ageW=journal.cardAmountW,journal.cardAgeW
-	row:ClearAllPoints()
-	row:SetPoint("TOPLEFT",journal.recapCard,"TOPLEFT",CARD.pad+x,-(CARD.pad+DETAIL_STEP+(i-1)*step))
-	row:SetSize(inner,step)
-	row.age:ClearAllPoints()
-	row.age:SetPoint("TOPRIGHT",row,"TOPRIGHT",-2,-1)
-	row.age:SetWidth(ageW)
-	row.amount:ClearAllPoints()
-	row.amount:SetPoint("TOPRIGHT",row,"TOPRIGHT",-(2+ageW+CARD.ageGap),-1)
-	row.amount:SetWidth(amountW)
-	row.name:ClearAllPoints()
-	row.name:SetPoint("TOPLEFT",row,"TOPLEFT",2,-1)
-	row.name:SetWidth(inner-4-ageW-CARD.ageGap-amountW-CARD.amountGap)
-
-	row.name:SetText(hit.label)
-	A.paint(row.name,hit.color or(hit.killing and hit.swing and"figureBad")or"dim","text")
-	row.amount:SetText(hit.amount and tostring(hit.amount)or"")
-	A.paint(row.amount,hit.killing and"figureBad"or hit.color or"text","text")
-	row.age:SetText(hit.age and("%.1fs"):format(hit.age)or"")
-	shown(row.wash,hit.killing)
-	row:Show()
-end
-
-local function paintCard(cols,two)
-	local card=journal.recapCard
-	local cardW=two and 2*CARD.width or CARD.width
-	card:ClearAllPoints()
-	card:SetPoint("TOPLEFT",journal,"TOPLEFT",journal.cardX+CARD.width-cardW,journal.detailTop-DETAIL_STEP+2)
-	card:SetSize(cardW,cardHeight())
-	card.figures:SetText(cols.heading or"")
-	local kept,room=#cols.hits,cardRoom()
-	local holds=two and 2*room or room
-	local fit=kept<=holds and kept or math.max(0,holds-1)
-	local cut=kept-fit
-	local perCol=(two and kept<=holds)and math.ceil(kept/2)or room
-	local function slot(i)
-		if i>perCol then
-			return CARD.width,i-perCol
-		end
-		return 0,i
-	end
-	local pool=journal.recapRows
-	local drawn=0
-	for i=1,fit do
-		if not pool[i]then
-			local ok,row=pcall(buildCardRow,card)
-			if not ok then
-				A.drop("build:recap",row)
-				break
-			end
-			pool[i]=row
-		end
-		local x,at=slot(i)
-		paintCardRow(pool[i],cols.hits[i],at,x)
-		drawn=i
-	end
-	for i=drawn+1,#pool do
-		pool[i]:Hide()
-	end
-	shown(card.more,cut>0)
-	if cut>0 then
-		local x,at=slot(fit+1)
-		card.more:ClearAllPoints()
-		card.more:SetPoint("TOPLEFT",card,"TOPLEFT",CARD.pad+2+x,-(CARD.pad+DETAIL_STEP+(at-1)*cardRowStep()+1))
-		card.more:SetText(cut==1 and"1 older hit on hover"or("%d older hits on hover"):format(cut))
-	end
-	card:Show()
-	return drawn,cut
-end
-
 local lastRecapBlock
+
+local function traceRecap(form,cols,drawn,cut,kept)
+	local short=form=="card"and drawn+cut~=kept
+	local stamp=table.concat({form,drawn or"-",cut or"-",kept,cols or"-"},"/")
+	if stamp~=lastRecapBlock or short then
+		lastRecapBlock=stamp
+		A.trace("recapBlock",{layout=form,cols=cols,rows=drawn,cut=cut,kept=kept,
+			reason=short and"mismatch"or nil},"data")
+	end
+end
 
 local function paintDetail()
 	local pane=view.tab==DEATHS and not view.fresh
+	local rec=pane and view.selected or nil
 	shown(journal.detailArea,pane)
-	shown(journal.head,pane)
-	for _,line in ipairs(journal.detail)do
-		shown(line.label,pane)
-		shown(line.text,pane)
-	end
-	local rec=view.selected
-	local editing=pane and rec~=nil and view.editing==rec
-	local typable=pane and rec~=nil and not A.newer and not A.sandboxed()and A.killerTypable(rec)
+	local editing=rec~=nil and view.editing==rec
+	local typable=rec~=nil and not A.newer and not A.sandboxed()and A.killerTypable(rec)
 	shown(journal.typeKiller,typable)
 	shown(journal.killerBox,editing)
 	shown(journal.killerHint,editing)
-	local lines=rec and A.detailLines(rec,true)or{}
-	local cols=(pane and rec~=nil)and A.recapColumns(rec,true)or nil
-	local card=cols~=nil and journal.cardFits and not editing
-	local wide=card and journal.cardWide or journal.detailWide
-	local short=card and journal.cardShort or journal.detailShort
-	local match=pane and A.pvpAsks(rec)and A.pvpMatch(rec)or nil
-	if match then
-		local labeled,gear=0,nil
-		for i,line in ipairs(lines)do
-			if line.label=="Where"then
-				table.insert(lines,i+1,{label="Match",text=A.tone(true,A.pvpMatchText(match),A.color("linkText"))})
-				break
-			end
-		end
-		for i,line in ipairs(lines)do
-			if line.label~=nil and(line.label~="Recap"or not card)then
-				labeled=labeled+1
-			end
-			gear=line.label=="Gear"and i or gear
-		end
-		if labeled>DETAIL_LINES and gear then
-			table.remove(lines,gear)
-		end
-	end
-	local recapSlot,matchSlot
-	local head,n="",0
-	for _,line in ipairs(lines)do
-		if line.label==nil then
-			head=line.text
-		elseif(line.label~="Recap"or not card)and n<DETAIL_LINES then
-			n=n+1
-			journal.detail[n].label:SetText(line.label)
-			journal.detail[n].text:SetText((line.label=="Recap"and cols)and cols.line or line.text)
-			journal.detail[n].text:SetWidth((n==1 and typable)and short or wide)
-			if line.label=="Recap"then
-				recapSlot=n
-			elseif line.label=="Match"then
-				matchSlot=n
-			end
-			if editing and line.label=="Killer"and n<DETAIL_LINES then
-				n=n+1
-				journal.detail[n].label:SetText("")
-				journal.detail[n].text:SetText("")
-			end
-		end
-	end
-	for i=n+1,DETAIL_LINES do
-		journal.detail[i].label:SetText("")
-		journal.detail[i].text:SetText("")
-	end
-	local two=false
-	if card and cols and#cols.hits>cardRoom()then
-		local widest=0
-		for i=1,n do
-			local w=journal.detail[i].text:GetUnboundedStringWidth()
-			w=(type(w)=="number"and w or 0)+((i==1 and typable)and(DETAIL_SHORT_CUT-DETAIL_WIDE_CUT)or 0)
-			widest=math.max(widest,w)
-		end
-		two=DETAIL_TEXT_X+widest+CARD.gap<=journal.cardX-CARD.width
-		if two then
-			for i=1,n do
-				journal.detail[i].text:SetWidth(((i==1 and typable)and short or wide)-CARD.width)
-			end
-		end
-	end
-	local cardW=two and 2*CARD.width or CARD.width
-	journal.head:SetText(head)
-	journal.typeKiller:ClearAllPoints()
-	journal.typeKiller:SetPoint("TOPRIGHT",journal,"TOPRIGHT",-(16+(card and(cardW+CARD.gap)or 0)),
-		journal.detailTop-12)
-	if card and cols then
-		local drawn,cut=paintCard(cols,two)
-		local kept=#cols.hits
-		local stamp="card/"..drawn.."/"..cut.."/"..kept.."/"..(two and 2 or 1)
-		if stamp~=lastRecapBlock or drawn+cut~=kept then
-			lastRecapBlock=stamp
-			A.trace("recapBlock",{layout="card",cols=two and 2 or 1,rows=drawn,cut=cut,kept=kept,
-				reason=drawn+cut~=kept and"mismatch"or nil},"data")
-		end
+	local hover,hit,card=journal.recapHover,journal.matchHit,journal.deathCard
+	local cols=rec and A.recapColumns(rec)or nil
+	local drawsRecap=cols~=nil and journal.cardFits
+	local top=journal.detailTop-PANE.drop
+	local _,colW=A.recapCardSize()
+	local recapW=0
+	if drawsRecap and cols then
+		local two=#cols.hits>A.recapCardRoom()and journal.paneW-2*colW-PANE.gap>=PANE.least
+		recapW=two and 2*colW or colW
+		local drawn,cut=A.paintRecapCard(journal.recapCard,journal,cols,two,PANE.right,top)
+		traceRecap("card",two and 2 or 1,drawn,cut,#cols.hits)
 	else
 		journal.recapCard:Hide()
-		if cols and recapSlot then
-			local stamp="line/"..#cols.hits
-			if stamp~=lastRecapBlock then
-				lastRecapBlock=stamp
-				A.trace("recapBlock",{layout="line",kept=#cols.hits},"data")
-			end
+		if cols then
+			traceRecap("tile",nil,nil,nil,#cols.hits)
 		end
 	end
-	local hover=pane and(card or recapSlot~=nil)
-	shown(journal.recapHover,hover)
-	journal.recapHover.rec=hover and rec or nil
-	if card then
-		journal.recapHover:ClearAllPoints()
-		journal.recapHover:SetPoint("TOPLEFT",journal.recapCard,"TOPLEFT",0,0)
-		journal.recapHover:SetSize(cardW,cardHeight())
-	elseif hover then
-		journal.recapHover:ClearAllPoints()
-		journal.recapHover:SetPoint("TOPLEFT",journal,"TOPLEFT",LIST_X,journal.detailTop-recapSlot*DETAIL_STEP+2)
-		journal.recapHover:SetSize(journal.hoverW,DETAIL_STEP)
+	local match=nil
+	if rec then
+		local held=A.deathCard(rec,drawsRecap)
+		match=A.pvpAsks(rec)and A.pvpMatch(rec)or nil
+		held.match=match and A.pvpMatchText(match)or nil
+		card:ClearAllPoints()
+		card:SetPoint("TOPLEFT",journal,"TOPLEFT",LIST_X,top)
+		A.paintDeathCard(card,held,recapW>0 and journal.paneW-recapW-PANE.gap or journal.paneW+2,
+			{buttonW=typable and journal.typeKiller:GetWidth()+10 or nil,editing=editing})
+	else
+		card:Hide()
 	end
-	refreshRecapTip(journal.recapHover)
-	local hit=journal.matchHit
-	shown(hit,matchSlot~=nil)
-	hit.rec,hit.match=matchSlot and rec or nil,matchSlot and match or nil
-	if matchSlot then
-		local w=journal.detail[matchSlot].text:GetUnboundedStringWidth()
+	shown(hover,cols~=nil)
+	hover.rec=cols and rec or nil
+	if cols then
+		hover:ClearAllPoints()
+		if drawsRecap then
+			hover:SetPoint("TOPLEFT",journal.recapCard,"TOPLEFT",0,0)
+			hover:SetSize(recapW,(A.recapCardSize()))
+		else
+			local x,y,w,h=A.deathCardTile(card,"damage")
+			hover:SetPoint("TOPLEFT",card,"TOPLEFT",x,y)
+			hover:SetSize(w,h)
+		end
+	end
+	A.recapTip.refresh(hover)
+	shown(hit,match~=nil)
+	hit.rec,hit.match=match and rec or nil,match
+	if match then
+		local words=card.words.match.value
+		local w=words:GetUnboundedStringWidth()
 		hit:ClearAllPoints()
-		hit:SetPoint("TOPLEFT",journal,"TOPLEFT",DETAIL_TEXT_X,journal.detailTop-matchSlot*DETAIL_STEP+2)
-		hit:SetSize(math.min(type(w)=="number"and w or 0,two and wide-CARD.width or wide)+4,DETAIL_STEP)
+		hit:SetPoint("TOPLEFT",words,"TOPLEFT",0,2)
+		hit:SetSize(math.min(type(w)=="number"and w or 0,card.words.match.room)+4,15)
 	end
 	if type(A.paintJournalKeys)=="function"then
 		local ok,err=pcall(A.paintJournalKeys,journal)
@@ -884,6 +555,33 @@ local function classOf(guid)
 	return nil
 end
 
+local function rowIcon(line,byId)
+	local newest=line.label=="Top killers"and line.newest and byId[line.newest]
+	local class=newest and A.killerClass(newest,true)or line.char and classOf(line.char)
+	if class then
+		return"class",class,line.text
+	elseif line.spec and A.specIcon(line.spec)then
+		return"spec",line.spec,line.plain
+	end
+	return nil,nil,line.text
+end
+
+local function statsById()
+	local byId={}
+	for _,rec in ipairs(view.statRecords)do
+		if type(rec.id)=="number"then
+			byId[rec.id]=rec
+		end
+	end
+	return byId
+end
+
+local function rowWidth(measure,line,byId)
+	local kind,_,words=rowIcon(line,byId)
+	measure:SetText(words)
+	return math.ceil(measure:GetStringWidth()or 0)+2+(kind and A.nameIconRoom()or 0)
+end
+
 local function putRow(column,line,scale,byId,nameW,own)
 	local slot=nextSlot(column)
 	if not slot then
@@ -893,7 +591,12 @@ local function putRow(column,line,scale,byId,nameW,own)
 	nameW=math.min(nameW or RANK_NAME_W,half)
 	local wraps=line.n~=nil and(own or 0)>nameW
 	slot.text:SetWordWrap(wraps)
-	local text=line.text
+	local kind,value,text=rowIcon(line,byId)
+	local room=A.nameIcon(column.page or journal,slot.text,kind,value)
+	if slot.x then
+		slot.text:ClearAllPoints()
+		slot.text:SetPoint("TOPLEFT",column.page,"TOPLEFT",slot.x+RANK_NAME_X+room,slot.y)
+	end
 	if line.lead and line.char and text:sub(1,#line.lead)==line.lead then
 		text=A.tinted(line.lead,A.classTint(classOf(line.char)))..text:sub(#line.lead+1)
 	end
@@ -905,7 +608,7 @@ local function putRow(column,line,scale,byId,nameW,own)
 	else
 		A.paint(slot.text,line.label=="Most deaths at level"and line.n and"figureLevel"or"text","text")
 	end
-	slot.text:SetWidth(line.n and nameW or STAT_LINE_W+column.extra)
+	slot.text:SetWidth((line.n and nameW or STAT_LINE_W+column.extra)-room)
 	slot.count:SetText(line.n and tostring(line.n)or"")
 	if newest then
 		A.paint(slot.bar,A.typeEntry(A.classify(newest)))
@@ -977,7 +680,7 @@ local function paintBand(band,s)
 end
 
 local function statsRoom(stats,s)
-	local measure,figures,byLabel=stats.measure,{},{}
+	local measure,figures,byLabel,byId=stats.measure,{},{},statsById()
 	for _,line in ipairs(A.statsLines(s,EVERY_ROW))do
 		local place=line.label and FIGURE_PLACE[line.label]
 		if place and not place.band then
@@ -992,8 +695,7 @@ local function statsRoom(stats,s)
 			if line.n~=nil or line.char~=nil then
 				local need=1
 				if line.n~=nil then
-					measure:SetText(line.text)
-					local w=math.ceil(measure:GetStringWidth()or 0)+2
+					local w=rowWidth(measure,line,byId)
 					need=w>math.floor((column.width or STAT_COLUMN_W)/2)and 2 or 1
 				end
 				fig.takes[#fig.takes+1]=need
@@ -1111,6 +813,7 @@ local function paintStats()
 				slot.head:SetText("")
 				slot.text:SetText("")
 				slot.text:SetWordWrap(false)
+				A.nameIcon(column.page or journal,slot.text)
 				slot.held=nil
 				slot.count:SetText("")
 				slot.bar:Hide()
@@ -1119,25 +822,18 @@ local function paintStats()
 	end
 	paintBand(stats.pages[OVERVIEW].band,view.statFold)
 	local largest,own,nameW={},{},{}
-	local measure=stats.measure
+	local measure,byId=stats.measure,statsById()
 	for _,line in ipairs(view.stats)do
 		if line.label and line.n then
 			if line.n>(largest[line.label]or 0)then
 				largest[line.label]=line.n
 			end
-			measure:SetText(line.text)
-			local w=math.ceil(measure:GetStringWidth()or 0)+2
+			local w=rowWidth(measure,line,byId)
 			own[line]=w
 			nameW[line.label]=math.max(nameW[line.label]or RANK_NAME_W,w)
 		end
 	end
 	measure:SetText("")
-	local byId={}
-	for _,rec in ipairs(view.statRecords)do
-		if type(rec.id)=="number"then
-			byId[rec.id]=rec
-		end
-	end
 	for _,line in ipairs(view.stats)do
 		local place=line.label==nil and NO_LABEL_PLACE or FIGURE_PLACE[line.label]
 		if not place then
@@ -1368,6 +1064,8 @@ local function byName(a,b)
 	return a.guid<b.guid
 end
 
+local MENU_INDENT=(" "):rep(5)
+
 local function charMenu(counts,total)
 	local choices={{value=ALL,label="All characters",count=total}}
 	local db=A.db()
@@ -1383,7 +1081,12 @@ local function charMenu(counts,total)
 	end
 	table.sort(list,byName)
 	for _,c in ipairs(list)do
-		choices[#choices+1]={value=c.guid,label=A.tinted(c.name,A.classTint(c.class)),count=counts[c.guid]or 0}
+		local icon=A.classIconEscape(c.class,14)
+		if icon~=""then
+			icon=icon.." "
+			choices[1].label=MENU_INDENT.."All characters"
+		end
+		choices[#choices+1]={value=c.guid,label=icon..A.tinted(c.name,A.classTint(c.class)),count=counts[c.guid]or 0}
 	end
 	return choices
 end
@@ -1604,7 +1307,7 @@ end
 
 local function onHide()
 	leavePage(view.tab)
-	hideRecapTip(journal.recapHover)
+	A.recapTip.hide(journal.recapHover)
 end
 
 local function onWheel(_,delta)
@@ -1756,24 +1459,47 @@ local function whenWidth(f,floor)
 	if type(width)~="number"or width<=0 then
 		return floor
 	end
-	return math.max(floor,math.ceil(width)+4)
+	return math.max(floor,math.ceil(width)+8)
 end
 
 local function charWidth(f,floor)
-	local measure,widest,seen=f.charMeasure,0,{}
+	local measure,widest,names,firsts=f.charMeasure,0,{},{}
+	local function widthOf(name)
+		measure:SetText(name)
+		local w=measure:GetStringWidth()
+		return type(w)=="number"and w or 0
+	end
 	for _,entry in ipairs(view.all)do
 		local name=entry.text.char
-		if name and not seen[name]then
-			seen[name]=true
-			measure:SetText(name)
-			local w=measure:GetStringWidth()
-			if type(w)=="number"and w>widest then
-				widest=w
+		if name and not names[name]then
+			local room=entry.class and A.nameIconRoom()or 0
+			local held={first=entry.first,room=room,width=widthOf(name)+room}
+			held.firstWidth=held.first and held.first~=name and widthOf(held.first)+room or nil
+			names[name]=held
+			widest=math.max(widest,held.width)
+			if held.first then
+				firsts[held.first]=(firsts[held.first]or 0)+1
 			end
 		end
 	end
+	f.charNames,f.charFirsts=names,firsts
 	measure:SetText("")
 	return math.max(floor,math.ceil(widest)+4)
+end
+
+local function firstNames(f,width)
+	local drawn,n,cut={},0,false
+	for name,held in pairs(f.charNames)do
+		if math.ceil(held.width)+4>width then
+			if held.firstWidth and f.charFirsts[held.first]==1 and math.ceil(held.firstWidth)+4<=width then
+				drawn[name],n=held.first,n+1
+			else
+				cut=true
+			end
+		end
+	end
+	f.charDrawn=drawn
+	return n,cut
 end
 
 local lastCharColumn
@@ -1812,11 +1538,12 @@ function layout(f)
 		header.label:SetWidth(w-4)
 		x=x+w
 	end
-	local charCut=charNeed>widths[2]and"char"or"-"
-	local stamp=widths[2].."/"..charCut
+	local shortened,cut=firstNames(f,widths[2])
+	local charCut=cut and"char"or"-"
+	local stamp=widths[2].."/"..charCut.."/"..shortened
 	if stamp~=lastCharColumn then
 		lastCharColumn=stamp
-		A.trace("charColumn",{charW=widths[2],cutCols=charCut},"data")
+		A.trace("charColumn",{charW=widths[2],cutCols=charCut,firstNames=shortened},"data")
 	end
 
 	view.rows=rowsFor(height)
@@ -1829,7 +1556,9 @@ function layout(f)
 		row:SetHeight(rh)
 		placeAt(f,row,"TOPLEFT",LIST_X,BAND.rowsTop-(i-1)*rh)
 		local cx=LABEL_PAD
+		row.cellX,row.cellW={},{}
 		for c,cell in ipairs(row.cells)do
+			row.cellX[c],row.cellW[c]=cx,widths[c]-4
 			placeAt(row,cell,"LEFT",cx,0)
 			cell:SetWidth(widths[c]-4)
 			cx=cx+widths[c]
@@ -1845,25 +1574,9 @@ function layout(f)
 
 	local top=DETAIL_RISE-height
 	f.detailTop=top
-	f.detailWide,f.detailShort=width-DETAIL_WIDE_CUT,width-DETAIL_SHORT_CUT
-	f.cardFits=width>=CARD.min
-	f.cardX=width-CARD.right-CARD.width
-	f.cardWide=f.cardX-CARD.gap-DETAIL_TEXT_X
-	f.cardShort=f.cardWide-(DETAIL_SHORT_CUT-DETAIL_WIDE_CUT)
-	f.cardAmountW,f.cardAgeW=cardSlots(f)
-	f.hoverW=width-30
+	f.cardFits=width>=PANE.min
+	f.paneW=width-LIST_X-PANE.right
 	f.detailArea:SetPoint("TOPLEFT",f,"TOPLEFT",8,top+4)
-	placeAt(f,f.head,"TOPLEFT",LIST_X,top)
-	f.head:SetWidth(width-32)
-	for i,line in ipairs(f.detail)do
-		local y=top-i*DETAIL_STEP
-		placeAt(f,line.label,"TOPLEFT",LIST_X,y)
-		placeAt(f,line.text,"TOPLEFT",DETAIL_TEXT_X,y)
-		line.text:SetWidth(f.detailWide)
-	end
-	placeAt(f,f.typeKiller,"TOPRIGHT",-16,top-12)
-	placeAt(f,f.killerBox,"TOPLEFT",86,top-26)
-	placeAt(f,f.killerHint,"TOPLEFT",336,top-30)
 
 	for _,host in pairs(f.pages)do
 		host.pageW,host.pageH=width-16,height-26-6-FOOT_BAND
@@ -2026,6 +1739,25 @@ local function buildTypeTab(strip,key)
 	return tab
 end
 
+local function buildKillerBox(f)
+	local card=f.deathCard
+	f.typeKiller=A.pill(card,"Type killer",onTypeKiller,92)
+	f.typeKiller:SetPoint("TOPRIGHT",card,"TOPRIGHT",-10,-5)
+	f.typeKiller:Hide()
+	local y,x=A.deathCardLine()
+	f.killerBox=A.entry(card)
+	f.killerBox:SetSize(240,20)
+	f.killerBox:SetPoint("TOPLEFT",card,"TOPLEFT",x,y)
+	f.killerBox:SetMaxLetters(A.TYPED_MAX)
+	f.killerBox:SetScript("OnEnterPressed",onKillerEnter)
+	f.killerBox:SetScript("OnEscapePressed",onKillerEscape)
+	f.killerBox:Hide()
+	f.killerHint=A.roleText(card,"note","OVERLAY")
+	f.killerHint:SetPoint("LEFT",f.killerBox,"RIGHT",8,0)
+	f.killerHint:SetText("Enter saves, Escape cancels")
+	f.killerHint:Hide()
+end
+
 local function build()
 	local f=CreateFrame("Frame",NAME,UIParent,"BasicFrameTemplateWithInset")
 	f:Hide()
@@ -2105,66 +1837,21 @@ local function build()
 
 	f.detailArea=CreateFrame("Frame",nil,f)
 	f.detailArea:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-8,26+FOOT_BAND)
-	f.head=text(f,"heading","TOPLEFT",LIST_X,0,LIST_BASE)
-	f.detail={}
-	for i=1,DETAIL_LINES do
-		f.detail[i]={
-			label=text(f,"label","TOPLEFT",LIST_X,0,60),
-			text=text(f,"body","TOPLEFT",DETAIL_TEXT_X,0,LIST_BASE),
-		}
-	end
-	local card=CreateFrame("Frame",nil,f)
-	card.ground=card:CreateTexture(nil,"BACKGROUND")
-	card.ground:SetAllPoints(card)
-	tint(card.ground,"recapCardGround")
-	card.edges={}
-	for i,side in ipairs({{"TOPLEFT","TOPRIGHT"},{"BOTTOMLEFT","BOTTOMRIGHT"},{"TOPLEFT","BOTTOMLEFT"},
-		{"TOPRIGHT","BOTTOMRIGHT"}})do
-		local edge=card:CreateTexture(nil,"BORDER")
-		edge:SetPoint(side[1])
-		edge:SetPoint(side[2])
-		if i<=2 then
-			edge:SetHeight(1)
-		else
-			edge:SetWidth(1)
-		end
-		tint(edge,"recapCardEdge")
-		card.edges[i]=edge
-	end
-	card.label=text(card,"label","TOPLEFT",CARD.pad+2,-(CARD.pad+1),60)
-	card.label:SetText("Recap")
-	card.figures=text(card,"numberSmall","TOPRIGHT",-(CARD.pad+2),-(CARD.pad+1),CARD.width-2*CARD.pad-70)
-	card.figures:SetJustifyH("RIGHT")
-	card.more=text(card,"note","TOPLEFT",CARD.pad+2,0,CARD.width-2*CARD.pad-4)
-	card.more:Hide()
-	card:Hide()
-	f.recapCard=card
-	f.recapRows={}
+	f.deathCard=A.buildDeathCard(f)
+	f.recapCard=A.buildRecapCard(f)
 	f.recapHover=CreateFrame("Frame",nil,f)
-	f.recapHover:SetSize(LIST_BASE,DETAIL_STEP)
 	f.recapHover:EnableMouse(true)
-	f.recapHover:SetScript("OnEnter",showRecapTip)
-	f.recapHover:SetScript("OnLeave",hideRecapTip)
+	f.recapHover:SetScript("OnEnter",A.recapTip.show)
+	f.recapHover:SetScript("OnLeave",A.recapTip.hide)
 	f.recapHover:Hide()
 	f.matchHit=CreateFrame("Button",nil,f)
-	f.matchHit:SetSize(LIST_BASE,DETAIL_STEP)
 	f.matchHit:SetScript("OnClick",function(self)
 		if self.rec and self.match then
 			A.openPvpMatch(self.rec,self.match)
 		end
 	end)
 	f.matchHit:Hide()
-	f.typeKiller=A.pill(f,"Type killer",onTypeKiller,96)
-	f.typeKiller:Hide()
-	f.killerBox=A.entry(f)
-	f.killerBox:SetSize(240,20)
-	f.killerBox:SetMaxLetters(A.TYPED_MAX)
-	f.killerBox:SetScript("OnEnterPressed",onKillerEnter)
-	f.killerBox:SetScript("OnEscapePressed",onKillerEscape)
-	f.killerBox:Hide()
-	f.killerHint=text(f,"note","TOPLEFT",336,0,200)
-	f.killerHint:SetText("Enter saves, Escape cancels")
-	f.killerHint:Hide()
+	buildKillerBox(f)
 	f.footer=text(f,"note","BOTTOMRIGHT",-14,10+FOOT_BAND)
 	f.sortLine=text(f,"note","BOTTOMLEFT",14,10+FOOT_BAND)
 	f.sortLine:Hide()
@@ -2323,7 +2010,6 @@ A.journalInstancesApi={
 	whenWidth=function()
 		return journal and journal.whenW or COLUMNS[1].width
 	end,
-	recapTip={show=showRecapTip,hide=hideRecapTip,refresh=refreshRecapTip},
 }
 
 function A.openJournal(rec,tab,search)
@@ -2516,13 +2202,8 @@ function A.raiseRecapTip()
 	if not hover:IsShown()then
 		reason="no-recap"
 	else
-		local tip=recapWindowTip()
-		if not tip then
-			reason="unbuilt"
-		else
-			n=fillRecapTip(tip,hover)
-			reason=n and"raised"or"no-lines"
-		end
+		n,reason=A.recapTip.show(hover)
+		reason=reason or"raised"
 	end
 	A.trace("recap",{source="window",reason=reason,n=n},"data")
 	if reason~="raised"then
@@ -2532,15 +2213,12 @@ function A.raiseRecapTip()
 end
 
 function A.recapTipShown()
-	if journal and ownedBy(windowTip,journal.recapHover)then
-		return windowTip
-	end
-	return nil
+	return journal and A.recapTip.shown(journal.recapHover)or nil
 end
 
 function A.closeJournal()
 	if journal then
-		hideRecapTip(journal.recapHover)
+		A.recapTip.hide(journal.recapHover)
 		journal:Hide()
 	end
 end

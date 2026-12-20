@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -52,6 +52,8 @@ local FIELDS={
 	"drainMean","drainMax","samples","peak","session",
 	"calls","between","foldUs","foldBytes","newUs","newBytes",
 	"events","attackers","hidden","plates",
+	"words","short",
+	"spec","forSpecID","byID","walk",
 	"layout","cols","cut","kept",
 	"cards","scrolled","narrowed","deaths","hits","hitRows","cutCols",
 	"firstNames","bossFirsts","headCut","bossRows","charRows",

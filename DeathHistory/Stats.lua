@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -149,7 +149,7 @@ function A.stats(records)
 			end
 			local killer=A.killerKey(rec.killer)
 			if killer then
-				add(killers,killer,A.capturedKillerName(rec),id)
+				add(killers,killer,A.killerLabel(rec,true),id)
 			end
 			local kind=type(rec.killer)=="table"and A.str(rec.killer.kind)
 			if kind and KINDS[kind]then
@@ -259,7 +259,7 @@ function A.stats(records)
 	for guid,chain in pairs(chains)do
 		table.sort(chain,byTime)
 		local c=names[guid]
-		local name=A.charName(c)or"an unnamed character"
+		local name=A.charName(c)or"Unnamed character"
 		for i=2,#chain do
 			local a,b=chain[i-1].played,chain[i].played
 			if a and b and b>=a then
@@ -306,7 +306,7 @@ function A.stats(records)
 			start,inside=chain[first].played,#chain-first
 		end
 		if start and latest and inside>0 and latest>start then
-			paces[#paces+1]={guid=guid,name=A.charName(c)or"an unnamed character",
+			paces[#paces+1]={guid=guid,name=A.charName(c)or"Unnamed character",
 				seconds=(latest-start)/inside}
 		end
 	end
@@ -320,10 +320,10 @@ function A.stats(records)
 	end
 
 	local order,_,before,unread,specCount=A.buildTally(records)
-	local buildNames=A.buildRowNames(order,specCount>1)
+	local buildNames,_,_,plainNames=A.buildRowNames(order,specCount>1)
 	local buildAll,buildRows={},{}
 	for i=1,#order do
-		buildAll[i]={name=buildNames[i],count=order[i].deaths}
+		buildAll[i]={name=buildNames[i],plain=plainNames[i],spec=order[i].spec,count=order[i].deaths}
 		if i<=TOP then
 			buildRows[i]=buildAll[i]
 		end
@@ -447,7 +447,7 @@ function A.statsLines(s,room)
 	local builds=s.builds
 	local buildRows,buildMore=firstRows(builds,topOf(room,BUILD))
 	for _,g in ipairs(buildRows)do
-		lines[#lines+1]={label=BUILD,text=g.name,n=g.count}
+		lines[#lines+1]={label=BUILD,text=g.name,n=g.count,plain=g.plain,spec=g.spec}
 	end
 	if buildMore>0 then
 		line(BUILD,("and %d more"):format(buildMore))

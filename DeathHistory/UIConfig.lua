@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -40,14 +40,13 @@ local BLIZZARD={
 	schoolFrost={0.502,1,1,1},
 	schoolShadow={0.502,0.502,1,1},
 	schoolArcane={1,0.502,1,1},
-	recapCardGround={0,0,0,0.38},
-	recapCardEdge={1,1,1,0.12},
-	recapKillWash={1,0.353,0.353,0.12},
+	recapCardGround={0,0,0,0.34},
+	recapCardEdge={1,1,1,0.10},
+	recapRowGround={1,1,1,0.03},
 	recapTipGround={0.071,0.082,0.102,1},
 	recapTipEdge={1,1,1,0.16},
 	cardPickGround={1,0.82,0,0.10},
 	cardPickEdge={1,0.82,0,0.65},
-	hitBar={0.902,0.910,0.925,0.55},
 
 	chartBar={1,0.82,0,1},
 	chartBarPast={1,0.82,0,0.45},
@@ -79,7 +78,7 @@ local BLIZZARD={
 	faultGround={0.9,0.3,0.25,0.15},
 
 	startTileGround={0,0,0,0.35},
-	toastGround={0,0,0,0.7},
+	toastGround={0.043,0.047,0.051,1},
 	minimapGround={0,0,0,0.6},
 	mapKeyGround={0,0,0,0.6},
 	markerRed={0.902,0.224,0.204,1},
@@ -116,6 +115,7 @@ local FLAT_SURFACES={
 	listEdge={1,1,1,0.09},
 	recapCardGround={0.071,0.082,0.102,1},
 	recapCardEdge={1,1,1,0.09},
+	recapRowGround={1,1,1,0.025},
 	cardPickGround={1,0.82,0,0.08},
 	tileGround={1,1,1,0.04},
 	track={1,1,1,0.07},
@@ -124,7 +124,7 @@ local FLAT_SURFACES={
 	cardGroundChosen={1,1,1,0.10},
 	roomGround={1,0.82,0,0.08},
 	startTileGround={0.071,0.082,0.102,1},
-	toastGround={0.090,0.102,0.122,0.94},
+	toastGround={0.090,0.102,0.122,1},
 	minimapGround={0.090,0.102,0.122,0.9},
 	mapKeyGround={0.090,0.102,0.122,0.9},
 }

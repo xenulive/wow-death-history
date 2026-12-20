@@ -1,4 +1,4 @@
--- DeathHistory 0.53.2
+-- DeathHistory 0.54.3
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -49,10 +49,6 @@ function A.typeColor(kind)
 	return A.color(A.typeEntry(kind))
 end
 
-function A.schoolColor(bit)
-	return A.color(SCHOOL_ENTRIES[bit]or"text")
-end
-
 function A.schoolEntry(bit)
 	return SCHOOL_ENTRIES[bit]
 end
@@ -68,13 +64,6 @@ end
 
 function A.tinted(text,r,g,b)
 	return A.channelEscape(r,g,b)..tostring(text).."|r"
-end
-
-function A.tone(colored,text,r,g,b)
-	if colored then
-		return A.tinted(text,r,g,b)
-	end
-	return text
 end
 
 function A.untinted(text)
@@ -119,6 +108,220 @@ local function repaintRegions()
 		end
 	end
 	return count,raised
+end
+
+function A.sunkenBox(frame,ground,edge)
+	frame.ground=frame:CreateTexture(nil,"BACKGROUND")
+	frame.ground:SetAllPoints(frame)
+	A.paint(frame.ground,ground)
+	frame.edges=A.hairlineEdges(frame)
+	for _,side in ipairs(frame.edges)do
+		A.paint(side,edge)
+	end
+end
+
+local washRefused=false
+
+function A.paintWash(texture,name,alpha)
+	if not washRefused then
+		local ok,err=pcall(function()
+			local r,g,b=A.color(name)
+			texture:SetColorTexture(1,1,1,1)
+			texture:SetGradient("HORIZONTAL",CreateColor(r,g,b,alpha),CreateColor(r,g,b,0))
+		end)
+		if ok then
+			texture:Show()
+			return true
+		end
+		washRefused=true
+		A.drop("paint:wash",err)
+	end
+	texture:Hide()
+	return false
+end
+
+local ICON_TRIM=0.08
+
+local function atlasKnown(atlas)
+	if type(atlas)~="string"or atlas==""or type(C_Texture)~="table"or type(C_Texture.GetAtlasInfo)~="function"then
+		return false
+	end
+	local ok,info=pcall(C_Texture.GetAtlasInfo,atlas)
+	return ok and type(info)=="table"
+end
+
+function A.classIconAtlas(classToken)
+	local lookup=rawget(_G,"GetClassAtlas")
+	if type(classToken)~="string"or classToken==""or type(lookup)~="function"then
+		return nil
+	end
+	local ok,atlas=pcall(lookup,classToken)
+	return ok and atlasKnown(atlas)and atlas or nil
+end
+
+local specIcons,specLogged={},{}
+
+local SPEC_LOOKUPS={
+	{name="GetSpecializationInfoForSpecID",field="forSpecID"},
+	{name="GetSpecializationInfoByID",field="byID"},
+}
+
+local function iconOutcome(icon)
+	if type(icon)=="nil"then
+		return"none"
+	end
+	if not A.readable(icon)then
+		return"secret"
+	end
+	if type(icon)=="number"and icon~=0 or type(icon)=="string"and icon~=""then
+		return"read",icon
+	end
+	return"none"
+end
+
+function A.classSpec(classID,index)
+	return C_SpecializationInfo.GetSpecializationInfo(index,false,false,nil,nil,nil,classID)
+end
+
+local walked,walkMiss
+
+local function walkSpecs()
+	walked,walkMiss={},"none"
+	local info=C_SpecializationInfo
+	if type(info)~="table"or type(info.GetAllClassIDs)~="function"
+		or type(info.GetNumSpecializationsForClassID)~="function"or type(info.GetSpecializationInfo)~="function"then
+		walkMiss="absent"
+		return
+	end
+	local ok=pcall(function()
+		for _,classID in ipairs(info.GetAllClassIDs())do
+			for index=1,info.GetNumSpecializationsForClassID(classID)do
+				local id,_,_,icon=A.classSpec(classID,index)
+				if A.readable(id)and type(id)=="number"and id~=0 then
+					local outcome,read=iconOutcome(icon)
+					walked[id]={outcome=outcome,icon=read}
+				end
+			end
+		end
+	end)
+	if not ok then
+		walkMiss="threw"
+	end
+end
+
+function A.specIcon(specID)
+	if type(specID)~="number"then
+		return nil
+	end
+	if specIcons[specID]then
+		return specIcons[specID]
+	end
+	local asked,found={},nil
+	for _,held in ipairs(SPEC_LOOKUPS)do
+		local lookup=rawget(_G,held.name)
+		local outcome="absent"
+		if type(lookup)=="function"then
+			local ok,_,_,_,icon=pcall(lookup,specID)
+			outcome="threw"
+			if ok then
+				outcome,found=iconOutcome(icon)
+			end
+		end
+		asked[held.field]=outcome
+		if found then
+			break
+		end
+	end
+	if not found then
+		if not walked then
+			walkSpecs()
+		end
+		local held=walked[specID]
+		asked.walk=held and held.outcome or walkMiss
+		found=held and held.icon or nil
+	end
+	specIcons[specID]=found
+	if not specLogged[specID]then
+		specLogged[specID]=true
+		A.trace("specIcon",{spec=specID,forSpecID=asked.forSpecID,byID=asked.byID,walk=asked.walk},"data")
+	end
+	return found
+end
+
+function A.drawClassIcon(texture,classToken)
+	if type(classToken)~="string"or classToken==""then
+		texture:Hide()
+		return nil
+	end
+	local atlas=A.classIconAtlas(classToken)
+	if atlas then
+		texture:SetAtlas(atlas,false)
+	else
+		texture:SetTexCoord(0,1,0,1)
+		texture:SetColorTexture(A.classTint(classToken))
+	end
+	texture:Show()
+	return atlas and"class"or"square"
+end
+
+function A.drawSpecIcon(texture,specID)
+	local icon=A.specIcon(specID)
+	if not icon then
+		texture:Hide()
+		return nil
+	end
+	texture:SetTexture(icon)
+	texture:SetTexCoord(ICON_TRIM,1-ICON_TRIM,ICON_TRIM,1-ICON_TRIM)
+	texture:Show()
+	return"spec"
+end
+
+function A.drawCrest(texture,faction)
+	local atlas=faction and A.factionAtlas(faction)or nil
+	if not atlasKnown(atlas)then
+		texture:Hide()
+		return nil
+	end
+	texture:SetAtlas(atlas,false)
+	texture:Show()
+	return"crest"
+end
+
+local NAME_ICON,NAME_ICON_GAP=14,5
+
+function A.nameIconRoom()
+	return NAME_ICON+NAME_ICON_GAP
+end
+
+function A.nameIcon(parent,name,kind,value)
+	if not name.icon then
+		if not kind or not value then
+			return 0
+		end
+		name.icon=parent:CreateTexture(nil,"ARTWORK")
+		name.icon:SetSize(NAME_ICON,NAME_ICON)
+		name.icon:SetPoint("RIGHT",name,"LEFT",-NAME_ICON_GAP,0)
+	end
+	local drawn
+	if kind=="spec"then
+		drawn=A.drawSpecIcon(name.icon,value)
+	else
+		drawn=A.drawClassIcon(name.icon,kind and value or nil)
+	end
+	return drawn and NAME_ICON+NAME_ICON_GAP or 0
+end
+
+function A.classIconEscape(classToken,size)
+	if type(classToken)~="string"or classToken==""then
+		return""
+	end
+	local atlas=A.classIconAtlas(classToken)
+	if atlas then
+		return A.atlasEscape(atlas,size)
+	end
+	local r,g,b=A.classTint(classToken)
+	return("|TInterface\\Buttons\\WHITE8X8:%d:%d:0:0:8:8:0:8:0:8:%d:%d:%d|t"):format(size,size,
+		math.floor(r*255),math.floor(g*255),math.floor(b*255))
 end
 
 local styled=setmetatable({},{__mode="k"})
