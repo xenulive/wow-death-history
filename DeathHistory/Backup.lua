@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -9,7 +9,7 @@ local CODEC={
 	"SerializeCBOR","DeserializeCBOR","CompressString","DecompressString","EncodeBase64","DecodeBase64",
 }
 
-local EXCLUDED={open=true}
+local EXCLUDED={open=true,sizeSeen=true,losses=true}
 
 local function codec()
 	local util=C_EncodingUtil
@@ -137,8 +137,8 @@ local function write()
 	if not(db and char)then
 		return nil,"not-loaded"
 	end
-	if A.newer then
-		return nil,"newer-schema"
+	if A.held then
+		return nil,A.held
 	end
 	local util=codec()
 	if not util then
@@ -153,7 +153,7 @@ local function write()
 	if type(char.lost)=="table"then
 		return refuse("lost")
 	end
-	if held then
+	if held and not held.accepted then
 		local since=math.max(0,removed-(A.num(held.removed)or 0))
 		if count<held.count-since then
 			return refuse("smaller")
@@ -178,26 +178,25 @@ function A.takeBackup()
 	return entry,why
 end
 
-A.on("PLAYER_LOGOUT",function()
-	local pok,wrote,how=pcall(A.notePlayed,A.playedNow())
-	if not pok then
-		A.drop("logout:played",wrote)
-	else
-		A.trace("played",{op="logout",state=wrote and how or nil,reason=not wrote and how or nil},"data")
-	end
+function A.logoutPlayed()
+	local wrote,how=A.notePlayed(A.playedNow())
+	A.trace("played",{op="logout",state=wrote and how or nil,reason=not wrote and how or nil},"data")
+end
+
+function A.logoutBackup()
 	local entry,why=A.takeBackup()
 	if not entry then
 		A.drop("backup:"..tostring(why))
 	end
-end)
+end
 
 function A.pinBackup()
 	local db,char=A.savedDB(),A.charStore
 	if not(db and char)then
 		return nil,"not-loaded"
 	end
-	if A.newer then
-		return nil,"newer-schema"
+	if A.held then
+		return nil,A.held
 	end
 	if#db.deaths==0 then
 		return nil,"empty"
@@ -368,6 +367,7 @@ function A.restore(slot)
 		end
 	end
 	local filled={}
+	local groupChoice
 	for _,key in ipairs({"chars","settings","ui"})do
 		local copy=value[key]
 		if type(copy)=="table"and type(db[key])=="table"then
@@ -378,7 +378,11 @@ function A.restore(slot)
 			for k,v in pairs(copy)do
 				if union[k]==nil then
 					union[k]=v
-					filled[#filled+1]={key,k,v}
+					if key=="ui"and k=="minimapGroup"then
+						groupChoice=v
+					else
+						filled[#filled+1]={key,k,v}
+					end
 				end
 			end
 			view[key]=union
@@ -406,6 +410,14 @@ function A.restore(slot)
 	for _,f in ipairs(filled)do
 		db[f[1]][f[2]]=f[3]
 	end
+	if type(groupChoice)=="table"then
+		if groupChoice.separate==true then
+			A.changeSetting("minimapGroup",false)
+		end
+		if groupChoice.angle~=nil or groupChoice.free~=nil then
+			A.setMinimapGroupPlace(groupChoice.angle,groupChoice.free)
+		end
+	end
 	db.deaths,db.nextId,db.pruned=merged,nextId,pruned
 	db.removed=removed>0 and removed or nil
 	if db.open and openRec then
@@ -415,6 +427,12 @@ function A.restore(slot)
 		db.open=nil
 	end
 	A.lost,A.charStore.lost=nil,nil
+	for _,loss in ipairs(type(db.losses)=="table"and db.losses or{})do
+		if type(loss)=="table"then
+			loss.restored=math.max(A.num(loss.restored)or 0,value.nextId)
+		end
+	end
+	A.noteSize(size)
 	A.mark()
 	A.trace("store",{op="restore",n=fromCopy,moved=#moved,held=#merged,removals=removals},"data")
 	A.redrawMap()

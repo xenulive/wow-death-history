@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -254,7 +254,7 @@ local function authorChar()
 	return held.name:match("^(%S+)"),held.name:match("^%S+%s+(.+)$"),held.class
 end
 
-function A.fixtureDeaths()
+local function planDeaths()
 	local roll=sequence(SEED)
 	local deaths,chars={},{}
 	local level,played,specs={},{},{}
@@ -309,12 +309,48 @@ function A.fixtureDeaths()
 	return deaths,chars
 end
 
-function A.fillFixture()
+local function moveBack(block,key,seconds)
+	if block[key]then
+		block[key]=block[key]-seconds
+	end
+end
+
+function A.fixtureDeaths(n)
+	local base,chars=planDeaths()
+	n=n or#base
+	if n<=#base then
+		return base,chars
+	end
+	local gain,runs={},math.floor((n-1)/#base)
+	for guid,c in pairs(chars)do
+		gain[guid]=c.playedLast-c.playedFirst
+		c.playedLast=c.playedLast+runs*gain[guid]
+	end
+	local deaths={}
+	for id=1,n do
+		local back=n-id
+		local run=math.floor(back/#base)
+		local rec=A.deepCopy(base[#base-back%#base])
+		rec.id=id
+		rec.played=rec.played+(runs-run)*gain[rec.char]
+		moveBack(rec,"at",run*SPAN)
+		if rec.manual then
+			moveBack(rec.manual,"firstAt",run*SPAN)
+			moveBack(rec.manual,"lastAt",run*SPAN)
+		end
+		deaths[id]=rec
+	end
+	return deaths,chars
+end
+
+A.FIXTURE_MIN,A.FIXTURE_MAX=#PLAN,5000
+
+function A.fillFixture(n)
 	local box=A.sandbox
 	if not box then
 		return nil,"no-sandbox"
 	end
-	box.deaths,box.chars=A.fixtureDeaths()
+	box.deaths,box.chars=A.fixtureDeaths(n)
 	box.nextId=#box.deaths
 	A.trace("sandbox",{state="fixture",n=#box.deaths},"data")
 	A.storeReplaced()

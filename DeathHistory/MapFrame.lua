@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -9,11 +9,23 @@ local PIN="DeathHistoryMapPinTemplate"
 local HEAT="DeathHistoryMapHeatTemplate"
 
 local PIN_LEVEL="PIN_FRAME_LEVEL_AREA_POI"
-local HEAT_LEVEL="PIN_FRAME_LEVEL_GARRISON_PLOT"
 
-local provider
-local toggles
-local hooked=false
+local SURFACES={
+	{
+		name="map",
+		frame=function()return WorldMapFrame end,
+		heatLevel="PIN_FRAME_LEVEL_GARRISON_PLOT",
+		toggles=true,
+	},
+	{
+		name="zonemap",
+		frame=function()return BattlefieldMapFrame end,
+		heatLevel="PIN_FRAME_LEVEL_PLUNDERSTORM_CIRCLE",
+		zone=true,
+	},
+}
+
+local byMap={}
 
 local function call(obj,method,...)
 	local ok,a,b=pcall(obj[method],obj,...)
@@ -105,7 +117,8 @@ local Heat=DeathHistoryMapHeatMixin
 
 function Heat:OnLoad()
 	call(self,"SetIgnoreGlobalPinScale",true)
-	call(self,"UseFrameLevelType",HEAT_LEVEL)
+	local surface=byMap[call(self,"GetMap")]or SURFACES[1]
+	call(self,"UseFrameLevelType",surface.heatLevel)
 	call(self,"EnableMouse",false)
 	call(self,"SetClipsChildren",true)
 	self.cells={}
@@ -149,26 +162,38 @@ local function inherit(own)
 	end
 end
 
-local function syncToggles()
-	if toggles then
-		call(toggles.points,"SetChecked",A.setting("mapPoints"))
-		call(toggles.heat,"SetChecked",A.setting("mapHeatmap"))
+local inherited=false
+
+local function syncToggles(surface)
+	local f=surface.togglesFrame
+	if f then
+		call(f.points,"SetChecked",A.setting("mapPoints"))
+		call(f.heat,"SetChecked",A.setting("mapHeatmap"))
 	end
 end
 
-local function draw(p)
-	local map=p:GetMap()
-	if not map then
+local function traceZone(surface,state,mapID,n)
+	local last=surface.last
+	if last and last.state==state and last.mapID==mapID and last.n==n then
 		return
 	end
+	surface.last={state=state,mapID=mapID,n=n}
+	A.trace("map",{op="zonemap",state=state,mapID=mapID,n=n},"data")
+end
+
+local function draw(surface,map)
 	call(map,"RemoveAllPinsByTemplate",PIN)
 	call(map,"RemoveAllPinsByTemplate",HEAT)
-	syncToggles()
-	local points,heat=A.mapLayers()
+	syncToggles(surface)
+	local mapID=call(map,"GetMapID")
+	local points,heat=A.mapLayers(surface.zone)
 	if not points and not heat then
+		if surface.zone then
+			traceZone(surface,"off",mapID,nil)
+		end
 		return
 	end
-	local drawn=A.mapDeaths((call(map,"GetMapID")))
+	local drawn=A.mapDeaths(mapID)
 	if heat and#drawn>0 then
 		call(map,"AcquirePin",HEAT,A.heatCells(drawn))
 	end
@@ -177,31 +202,41 @@ local function draw(p)
 			call(map,"AcquirePin",PIN,d)
 		end
 	end
-end
-
-local function refresh(p)
-	local ok,err=pcall(draw,p)
-	if not ok then
-		A.drop("draw:map",err)
+	if surface.zone then
+		traceZone(surface,#drawn>0 and"drawn"or"none",mapID,#drawn)
 	end
 end
 
-local function removeAll(p)
-	local map=p:GetMap()
-	if map then
+local function newProvider(surface)
+	local p=CreateFromMixins(MapCanvasDataProviderMixin)
+	function p.RefreshAllData(self)
+		local map=self:GetMap()
+		if not map then
+			return
+		end
+		local ok,err=pcall(draw,surface,map)
+		if not ok then
+			A.drop("draw:"..surface.name,err)
+		end
+	end
+	function p.RemoveAllData(self)
+		local map=self:GetMap()
+		if not map then
+			return
+		end
 		local ok,err=pcall(function()
 			call(map,"RemoveAllPinsByTemplate",PIN)
 			call(map,"RemoveAllPinsByTemplate",HEAT)
 		end)
 		if not ok then
-			A.drop("draw:map",err)
+			A.drop("draw:"..surface.name,err)
 		end
 	end
+	return p
 end
 
 local function onToggle(box)
-	A.setSetting(box.key,box:GetChecked()and true or false)
-	A.redrawMap()
+	A.changeSetting(box.key,box:GetChecked()and true or false)
 end
 
 local function checkbox(f,key,label,top)
@@ -233,55 +268,73 @@ local function buildToggles(map)
 	return f
 end
 
-local function build(map)
-	inherit(Pin)
-	inherit(Heat)
-	local p=CreateFromMixins(MapCanvasDataProviderMixin)
-	p.RefreshAllData=refresh
-	p.RemoveAllData=removeAll
-	toggles=toggles or buildToggles(map)
+local function build(surface,map)
+	if not inherited then
+		inherit(Pin)
+		inherit(Heat)
+		inherited=true
+	end
+	local p=newProvider(surface)
+	if surface.toggles then
+		surface.togglesFrame=surface.togglesFrame or buildToggles(map)
+	end
+	byMap[map]=surface
 	call(map,"AddDataProvider",p)
-	provider=p
-	syncToggles()
-	call(toggles,"Show")
+	surface.provider=p
+	syncToggles(surface)
+	if surface.togglesFrame then
+		call(surface.togglesFrame,"Show")
+	end
 end
 
-function A.attachMap()
-	local map=WorldMapFrame
+local function attach(surface)
+	local map=surface.frame()
 	if type(map)~="table"then
-		return
+		return false
 	end
-	if not hooked then
+	if not surface.hooked then
 		local ok,err=pcall(call,map,"HookScript","OnShow",function()
-			if not provider then
+			if not surface.provider then
 				A.attachMap()
 			end
 		end)
-		hooked=ok
+		surface.hooked=ok
 		if not ok then
-			A.drop("hook:map",err)
+			A.drop("hook:"..surface.name,err)
 		end
 	end
-	if provider then
-		return
+	if surface.provider then
+		return false
 	end
-	local ok,err=pcall(build,map)
+	local ok,err=pcall(build,surface,map)
 	if not ok then
-		A.drop("build:map",err)
-		return
+		A.drop("build:"..surface.name,err)
+		return false
 	end
-	A.redrawMap()
+	return true
+end
+
+function A.attachMap()
+	local attached=false
+	for _,surface in ipairs(SURFACES)do
+		attached=attach(surface)or attached
+	end
+	if attached then
+		A.redrawMap()
+	end
 end
 
 function A.redrawMap()
-	local map=provider and provider:GetMap()
-	if not map then
-		return
-	end
-	local ok,shown=pcall(call,map,"IsShown")
-	if not ok then
-		A.drop("draw:map",shown)
-	elseif shown then
-		refresh(provider)
+	for _,surface in ipairs(SURFACES)do
+		local p=surface.provider
+		local map=p and p:GetMap()
+		if map then
+			local ok,shown=pcall(call,map,"IsShown")
+			if not ok then
+				A.drop("draw:"..surface.name,shown)
+			elseif shown then
+				p:RefreshAllData()
+			end
+		end
 	end
 end

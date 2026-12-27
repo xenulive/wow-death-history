@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -133,10 +133,10 @@ local function queueRestore(frame)
 		return
 	end
 	keys.restoreQueued=true
-	C_Timer.After(0,function()
+	C_Timer.After(0,A.timed("keys",function()
 		keys.restoreQueued=false
 		propagate(frame,true)
-	end)
+	end))
 end
 
 local function sync(frame,active,reason)

@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -99,7 +99,7 @@ function A.tooltipBlock(tooltip,entry)
 		parts[#parts+1]=rec.zone
 	end
 	if#parts>0 then
-		tooltip:AddLine("Last "..table.concat(parts,", "),0.8,0.8,0.8)
+		tooltip:AddLine("Last "..table.concat(parts,", "),A.rgb("dim"))
 		n=n+1
 	end
 	return n
@@ -181,7 +181,7 @@ function A.tooltipSample()
 		return nil,"unbuilt"
 	end
 	tooltip:SetOwner(UIParent,"ANCHOR_NONE")
-	A.styleTooltip(tooltip)
+	A.groundTooltip(tooltip)
 	if type(tooltip.ClearAllPoints)=="function"and type(tooltip.SetPoint)=="function"then
 		tooltip:ClearAllPoints()
 		tooltip:SetPoint("CENTER",UIParent,"CENTER",0,0)

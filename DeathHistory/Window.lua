@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -7,7 +7,6 @@ local _,A=...
 
 local USAGE={
 	"/dh window journal <deaths||instances||stats||causes||charts||about||settings>  opens the journal on that tab with the newest death selected, causes and charts the Stats tab at that page",
-	"/dh window journal settings foot  opens the Settings tab with its settings column scrolled to its foot",
 	"/dh window journal instances boss  opens the Instances tab on its first card, narrowed to its first boss line",
 	"/dh window look scale <70-150>||large <on||off>||toast <on||off>||clock <game||24||12>||theme <blizzard||flat>||dense <on||off>||types <standard||colorblind>||toastclick <open||dismiss>  sets the journal's scale, Large text, toast, clock, look, Dense rows, death type colors or the toast's right click in the sandbox's copy, refused outside the sandbox",
 	"/dh window toast  shows the toast for the newest death",
@@ -15,8 +14,14 @@ local USAGE={
 	"/dh window tooltip  raises the sample tooltip for the newest death's killer at the screen's center",
 	"/dh window recap  opens the journal on the newest death and raises its Recap line's tooltip",
 	"/dh window map <points||heat||both> [dot||skull||grave||cross]  opens the world map on the map holding the most deaths, drawing that layer, points in that marker",
+	"/dh window zonemap <points||heat||both> [dot||skull||grave||cross]  opens the Zone Map on the map holding the most deaths, drawing that layer, points in that marker, and leaves the Shift-M setting as it was",
 	"/dh window addons  opens the game's AddOns list with its search box empty, scrolled to DeathHistory's row",
 	"/dh window minimap tip  raises the minimap button's tooltip as the pointer over the button does",
+	"/dh window minimap angle [<0-359>||back]  prints the button's saved place, or under the sandbox saves it at that angle as a drag does, or writes back the place the last angle replaced",
+	"/dh window minimap menu [hidden]  right-clicks the minimap button as the pointer does, hidden for the click as a button collector hides it, and prints where the menu opened",
+	"/dh window minimap group [separate||back||open||close||hover||ground]  prints the group button's state, or gives this addon its own button back while the group button stands in for it and logs what it replaced, or puts that choice back, or opens or closes the group button's menu, or prints the width each tooltip of the group button and its open menu is held to, or the group button's ground beside the look's",
+	"/dh window escape  opens the journal, closes it through the call the Escape key runs, and prints whether it hid and whether the game menu opened",
+	"/dh window grip <press||release||reach>  presses the open journal's resize corner with the pointer still, lets go of it, or prints where it can be pressed and whether anything covers it",
 	"/dh window key <down||up||home||end||pageup||pagedown||enter>  presses that key on the open journal through its own key handler",
 	"/dh window hover <row||off>  lights that list row as the pointer over it does, or lets it go",
 	"/dh window link <last||search <text>>  clicks the newest death's link, or a search link, through the game's link click",
@@ -24,11 +29,12 @@ local USAGE={
 	"/dh window chat <n||stored>  prints the addon's lines in chat window n for this session, storing nothing, or lets the stored choice route",
 	"/dh window bindings  opens the game's key bindings page at DeathHistory's section",
 	"/dh window menu <char||close>  opens the journal's Character menu as a click on it does, or closes it",
-	"/dh window close  hides the journal with its Recap tooltip, the toast, the sample tooltip, the minimap button's tooltip and an AddOns list window addons opened, and the map draws its settings' layers and marker again",
-	"/dh window rect <surface>  where a view sits in screen pixels: journal, detail, recap, toast, tooltip, map, settings, minimap, minimaptip or addons",
+	"/dh window close  hides the journal with its Recap tooltip, the toast, the sample tooltip, the minimap button's tooltip, the group button's menu, an AddOns list window addons opened and a Zone Map window zonemap opened, puts a Zone Map the player had open back on the player's map, and the maps draw their settings' layers and marker again",
+	"/dh window rect <surface>  where a view sits in screen pixels: journal, detail, recap, toast, tooltip, map, zonemap, settings, minimap, minimaptip, group or addons",
 	"/dh window size <width> <height>  sizes the journal for this session, held to its smallest size and the screen, and stores nothing",
 	"/dh window size stored  drops this session's size and puts the journal back at its stored size, storing nothing",
 	"/dh window size default  removes the stored size and puts the journal back at its default size",
+	"/dh window drag <x> <y>  moves the journal's middle that far right and up from the screen's for this session, and stores nothing",
 }
 
 local function usage(lead)
@@ -45,12 +51,16 @@ local RECT_SURFACES={
 	toast=function()return A.toastFrame()end,
 	tooltip=function()return A.tooltipSampleShown()end,
 	map=function()return type(WorldMapFrame)=="table"and WorldMapFrame.ScrollContainer or nil end,
+	zonemap=function()
+		return type(BattlefieldMapFrame)=="table"and BattlefieldMapFrame.ScrollContainer or nil
+	end,
 	settings=function()return type(SettingsPanel)=="table"and SettingsPanel or nil end,
 	minimap=function()return A.minimapButtonFrame()end,
 	minimaptip=function()return A.minimapTipShown()end,
+	group=function()return A.minimapGroupMenu()end,
 	addons=function()return type(AddonList)=="table"and AddonList or nil end,
 }
-local RECT_ORDER={"journal","detail","recap","toast","tooltip","map","settings","minimap","minimaptip","addons"}
+local RECT_ORDER={"journal","detail","recap","toast","tooltip","map","zonemap","settings","minimap","minimaptip","group","addons"}
 
 local function frameFigure(frame,getter)
 	local fn=frame[getter]
@@ -110,6 +120,9 @@ local function reportWindowRect(which)
 	end
 	local rect,why=A.screenRect(surface())
 	if not rect then
+		if which=="minimap"and A.minimapState().grouped then
+			why="in the group button"
+		end
 		A.say(("%s: %s"):format(which,why))
 		return
 	end
@@ -119,10 +132,18 @@ end
 
 local LAYER_WORDS={points="points",heat="heatmap",both="points over the heatmap"}
 
-local function openMap(arg)
+local function mapArgs(arg)
 	local layer,marker=(arg or""):match("^(%S*)%s*(.-)%s*$")
 	marker=marker~=""and marker or nil
 	if not LAYER_WORDS[layer]or(marker and(layer=="heat"or not A.isMapMarker(marker)))then
+		return nil
+	end
+	return layer,marker
+end
+
+local function openMap(arg)
+	local layer,marker=mapArgs(arg)
+	if not layer then
 		usage("/dh window map takes points, heat or both, and after points or both dot, skull, grave or cross")
 		return
 	end
@@ -147,6 +168,84 @@ local function openMap(arg)
 	A.attachMap()
 	A.redrawMap()
 	A.say(("window map: map %d, %s%s"):format(mapID,LAYER_WORDS[layer],marker and(", "..marker)or""))
+end
+
+local zoneWord
+
+local function openZoneMap(arg)
+	local layer,marker=mapArgs(arg)
+	if not layer then
+		usage("/dh window zonemap takes points, heat or both, and after points or both dot, skull, grave or cross")
+		return
+	end
+	local mapID=A.busiestMap()
+	if not mapID then
+		A.say("window zonemap: no death carries a position, so no map was opened")
+		return
+	end
+	local load=BattlefieldMap_LoadUI
+	if type(load)~="function"then
+		A.say("window zonemap: the game offers no BattlefieldMap_LoadUI, so no map was opened")
+		return
+	end
+	local ok,loaded=pcall(load)
+	local frame=BattlefieldMapFrame
+	if not ok or not loaded or type(frame)~="table"then
+		A.say(("window zonemap: the game did not load the Zone Map%s, so no map was opened"):format(
+			ok and""or(": "..A.errorText(loaded))))
+		return
+	end
+	local shownOk,shown=pcall(frame.IsShown,frame)
+	if not shownOk then
+		A.say(("window zonemap: the game refused to read the Zone Map: %s"):format(A.errorText(shown)))
+		return
+	end
+	A.holdMapLayer(layer,marker)
+	if not shown then
+		local showOk,err=pcall(frame.Show,frame)
+		if not showOk then
+			A.holdMapLayer(nil)
+			A.say(("window zonemap: the game refused to show the Zone Map: %s"):format(A.errorText(err)))
+			return
+		end
+	end
+	zoneWord=zoneWord or(shown and"moved"or"opened")
+	local setOk,err=pcall(frame.SetMapID,frame,mapID)
+	if not setOk then
+		A.say(("window zonemap: the game refused to show map %d: %s"):format(mapID,A.errorText(err)))
+		return
+	end
+	A.attachMap()
+	A.redrawMap()
+	A.say(("window zonemap: map %d, %s%s"):format(mapID,LAYER_WORDS[layer],marker and(", "..marker)or""))
+end
+
+local function closeZoneMap()
+	local word=zoneWord
+	zoneWord=nil
+	local frame=BattlefieldMapFrame
+	if not word or type(frame)~="table"then
+		return
+	end
+	if word=="opened"then
+		local ok,err=pcall(frame.Hide,frame)
+		if not ok then
+			A.say(("window close: the game refused to hide the Zone Map: %s"):format(A.errorText(err)))
+		end
+		return
+	end
+	local util=MapUtil
+	local playerMap=type(util)=="table"and util.GetDisplayableMapForPlayer or nil
+	if type(playerMap)~="function"then
+		A.say("window close: the game offers no MapUtil.GetDisplayableMapForPlayer, so the Zone Map stays where it is")
+		return
+	end
+	local ok,err=pcall(function()
+		frame:SetMapID(playerMap())
+	end)
+	if not ok then
+		A.say(("window close: the game refused to put the Zone Map back: %s"):format(A.errorText(err)))
+	end
 end
 
 local openedAddons=false
@@ -236,6 +335,19 @@ local function sizeJournal(arg)
 	A.say(("window size: the journal is %d by %d, %d rows"):format(w,h,rows))
 end
 
+local function dragJournal(arg)
+	local x,y=(arg or""):match("^(%-?%d+)%s+(%-?%d+)$")
+	if not x then
+		usage("window drag takes two whole offsets from the middle of the screen, such as window drag 200 -40")
+		return
+	end
+	if not A.placeJournal(tonumber(x),tonumber(y))then
+		A.say("window drag: the journal could not be built or moved")
+		return
+	end
+	A.say(("window drag: the journal is %s, %s from the middle of the screen, until a reload"):format(x,y))
+end
+
 local function setLook(arg)
 	if not A.sandboxed()then
 		A.say("window look: the sandbox is not up, so no setting was changed. /dh debug sandbox starts it")
@@ -243,7 +355,8 @@ local function setLook(arg)
 	end
 	local key,value=(arg or""):match("^(%S+)%s+(%S+)$")
 	if key=="scale"and tonumber(value)then
-		A.changeSetting("windowScale",tonumber(value))
+		A.keepLook()
+		A.setWindowScale(tonumber(value))
 		A.say(("window look: scale %d%%"):format(A.windowScale()))
 	elseif key=="large"and(value=="on"or value=="off")then
 		A.changeSetting("largeText",value=="on")
@@ -348,12 +461,90 @@ local function clickLink(arg)
 	A.say(ok and("window link: %s clicked"):format(kind)or("window link: %s"):format(why))
 end
 
+local MINIMAP_ANGLE_REFUSED={
+	sandbox="the sandbox is not up, so the saved place was not changed. /dh debug sandbox starts it",
+	range="the angle is a number from 0 up to 360",
+	refused="the store takes no write, so the place holds only on screen",
+	none="the debug log holds no angle to write back",
+}
+local function minimapAngle(arg)
+	if arg==""then
+		A.say("window minimap: "..A.minimapAngleReadout())
+		return
+	end
+	local ok,why
+	if arg=="back"then
+		ok,why=A.minimapAngleBack()
+	else
+		local degrees=tonumber(arg)
+		if degrees==nil then
+			usage("window minimap angle takes a number from 0 to 359, back, or nothing")
+			return
+		end
+		ok,why=A.minimapSetAngle(degrees)
+	end
+	A.say("window minimap: "..(ok and A.minimapAngleReadout()or MINIMAP_ANGLE_REFUSED[why]or tostring(why)))
+end
+
+local MINIMAP_UNREACHED={
+	["no-button"]="no button",
+	grouped="the button is in the group button. /dh window minimap group separate gives this addon its own",
+}
+
+local MINIMAP_GROUP_REFUSED={
+	["not-grouped"]="no group button stands, so there is no menu to open",
+	["not-host"]="another addon draws the group button, so its menu opens there",
+	["no-menu"]="the group button's menu could not be drawn on this client",
+	["not-open"]="the group button's menu is not open",
+	refused="the store takes no write, so the choice was not changed",
+	none="the debug log holds no choice to put back",
+	unread="the client answered no color for the group button",
+}
+
+local MINIMAP_GROUP_ABSENT={
+	["not-grouped"]="no group button stands",
+	["not-host"]="another addon draws the group button",
+}
+
+local function minimapGroup(arg)
+	if arg==""then
+		A.say("window minimap: group "..A.minimapGroupReadout())
+	elseif arg=="separate"then
+		local was,why=A.minimapSeparateSet()
+		A.say("window minimap: "..(was=="grouped"and"separate buttons chosen, in place of one button"
+			or was=="own"and"the button is this addon's own already, so nothing was changed"
+			or MINIMAP_GROUP_REFUSED[why]))
+	elseif arg=="back"then
+		local was,why=A.minimapSeparateBack()
+		A.say("window minimap: "..(was=="grouped"and"one button chosen again"
+			or was=="own"and"nothing was changed, so nothing was put back"
+			or MINIMAP_GROUP_REFUSED[why]))
+	elseif arg=="open"then
+		local state,why=A.openMinimapGroup()
+		A.say("window minimap: "..(state=="opened"and"the group button's menu is open"or MINIMAP_GROUP_REFUSED[why]))
+	elseif arg=="close"then
+		local state,why=A.closeMinimapGroup()
+		A.say("window minimap: "..(state=="closed"and"the group button's menu is closed"or MINIMAP_GROUP_REFUSED[why]))
+	elseif arg=="hover"or arg=="ground"then
+		local text,why
+		if arg=="hover"then
+			text,why=A.minimapGroupHover()
+		else
+			text,why=A.minimapGroupGround()
+		end
+		A.say("window minimap: "..(text and("group %s: %s"):format(arg,text)
+			or MINIMAP_GROUP_ABSENT[why]or MINIMAP_GROUP_REFUSED[why]))
+	else
+		usage("window minimap group takes separate, back, open, close, hover, ground, or nothing")
+	end
+end
+
 local function clickMatch()
 	if A.sandboxed()then
 		A.say("window match: the sandbox is up, so the journal asks PvPHistory nothing. /dh debug sandbox off ends the sandbox")
 		return
 	end
-	local db=A.savedDB()
+	local db=A.db()
 	local deaths=db and type(db.deaths)=="table"and db.deaths or{}
 	local rec
 	for i=#deaths,1,-1 do
@@ -394,6 +585,89 @@ local function holdChat(arg)
 		A.say(("window chat: lines print in chat window %d for this session"):format(index))
 	else
 		A.say(("window chat: chat window %d is not open, so nothing is held"):format(index))
+	end
+end
+
+local JOURNAL_KIND="journal"
+
+local UNPRESSED={
+	hidden="the journal is hidden, so nothing was pressed. /dh window journal opens it",
+	["menu-open"]="the game menu is open already, so Escape was not pressed",
+	["no-call"]="the game offers no ToggleGameMenu, so Escape was not pressed",
+	["no-grip"]="the journal has no resize corner on this client",
+	pressed="the corner is already pressed. /dh window grip release lets go of it",
+	["not-pressed"]="the corner is not pressed. /dh window grip press presses it",
+	["no-rect"]="the game answered no place for the corner",
+}
+
+local function pressEscape()
+	if not A.openJournal()then
+		A.say("window escape: the journal could not be built")
+		return
+	end
+	local ok,why=A.pressEscape(JOURNAL_KIND,A.timed("escape",function(read)
+		A.trace("window-escape",{windowShown=read.windowShown,gameMenuShown=read.gameMenuShown},"ui")
+		A.say(("window escape: the journal is %s, the game menu %s"):format(read.windowShown and"still shown"or"hidden",
+			not read.gameMenuShown and"did not open"
+				or read.gameMenuHidden and"opened and was hidden again"or"opened and could not be hidden"))
+	end))
+	if not ok then
+		A.say("window escape: "..UNPRESSED[why])
+	end
+end
+
+local function sizeText(width,height)
+	return width and height and("%.2f by %.2f"):format(width,height)or"unread"
+end
+
+local GRIP={}
+
+function GRIP.press()
+	local ok,why=A.gripPress(JOURNAL_KIND,A.timed("grip",function(read)
+		A.trace("grip-typed",{state="pressed",width=read.width,height=read.height,nextWidth=read.nextWidth,
+			nextHeight=read.nextHeight,refused=read.refused},"ui")
+		A.say(("window grip press: %s before, %s on the next frame, %s, resizes from %s to %s"):format(
+			sizeText(read.width,read.height),sizeText(read.nextWidth,read.nextHeight),
+			read.refused and"refused by the client"or"not refused",
+			sizeText(read.minWidth,read.minHeight),sizeText(read.maxWidth,read.maxHeight)))
+	end))
+	if not ok then
+		A.say("window grip press: "..UNPRESSED[why])
+	end
+end
+
+function GRIP.release()
+	local held,why=A.gripRelease(JOURNAL_KIND)
+	if not held then
+		A.say("window grip release: "..UNPRESSED[why])
+		return
+	end
+	A.trace("grip-typed",{state="released",width=held.width,height=held.height},"ui")
+	A.say(("window grip release: %s after it"):format(sizeText(held.width,held.height)))
+end
+
+function GRIP.reach()
+	local read,why=A.gripReach(JOURNAL_KIND)
+	if not read then
+		A.say("window grip reach: "..UNPRESSED[why])
+		return
+	end
+	A.trace("grip-typed",{state=read.inside and read.whole and not read.covered and"reached"or"short",
+		level=read.level,inside=read.inside,covered=read.covered},"ui")
+	local ok,_,physical=pcall(GetPhysicalScreenSize)
+	local pixel=ok and type(physical)=="number"and physical/768 or 1
+	A.say(("window grip reach: %.1f by %.1f pixels at %.1f, %.1f, %s, %s the journal, %s, level %d, insets %s"):format(
+		read.width*pixel,read.height*pixel,read.left*pixel,read.bottom*pixel,
+		read.whole and"full size"or"under size",read.inside and"inside"or"not inside",
+		read.covered and"something draws over it"or"nothing draws over it",read.level,table.concat(read.insets," ")))
+end
+
+local function gripWord(arg)
+	local run=GRIP[arg or""]
+	if run then
+		run()
+	else
+		usage("window grip takes press, release or reach")
 	end
 end
 
@@ -480,11 +754,11 @@ local function openBindings()
 		A.say("window bindings: the key bindings page, at DeathHistory's section, which no timer could open")
 		return
 	end
-	C_Timer.After(0,function()
+	C_Timer.After(0,A.timed("bindings",function()
 		local line,state=expandBindings()
 		A.say("window bindings: the key bindings page, at DeathHistory's section, "..line)
 		A.trace("bindings",{source="window",state=state},"data")
-	end)
+	end))
 end
 
 function A.windowWord(rest)
@@ -554,13 +828,32 @@ function A.windowWord(rest)
 		end
 	elseif word=="map"then
 		openMap(arg)
+	elseif word=="zonemap"then
+		openZoneMap(arg)
 	elseif word=="addons"then
 		openAddons()
 	elseif word=="minimap"and arg=="tip"then
-		local n=A.minimapTipRaise()
-		A.say(n and("window minimap: tip shown, %d lines"):format(n)or"window minimap: no button")
+		local n,why=A.minimapTipRaise()
+		A.say("window minimap: "..(n and("tip shown, %d lines"):format(n)or MINIMAP_UNREACHED[why]))
+	elseif word=="minimap"and arg and(arg=="angle"or arg:sub(1,6)=="angle ")then
+		minimapAngle(arg:sub(7))
+	elseif word=="minimap"and(arg=="menu"or arg=="menu hidden")then
+		local entry,why=A.minimapMenuClick(arg=="menu hidden")
+		if entry and entry.state=="opened"then
+			A.say(("window minimap: menu opened on the %s"):format(tostring(entry.anchor)))
+		elseif entry then
+			A.say(("window minimap: no menu opened (%s), so the Settings tab opened"):format(tostring(entry.reason)))
+		else
+			A.say("window minimap: "..(MINIMAP_UNREACHED[why]or("the click wrote no menu entry (%s)"):format(why)))
+		end
+	elseif word=="minimap"and arg and(arg=="group"or arg:sub(1,6)=="group ")then
+		minimapGroup(arg:sub(7))
 	elseif word=="minimap"then
-		usage("window minimap takes tip")
+		usage("window minimap takes tip, angle, menu or group")
+	elseif word=="escape"then
+		pressEscape()
+	elseif word=="grip"then
+		gripWord(arg)
 	elseif word=="key"then
 		pressKey(arg)
 	elseif word=="hover"then
@@ -582,15 +875,19 @@ function A.windowWord(rest)
 		A.dropToast()
 		A.tooltipSampleHide()
 		A.minimapTipHide()
+		A.closeMinimapGroup()
 		closeAddons()
+		closeZoneMap()
 		A.holdMapLayer(nil)
 		A.redrawMap()
 	elseif word=="rect"then
 		reportWindowRect(arg)
 	elseif word=="size"then
 		sizeJournal(arg)
+	elseif word=="drag"then
+		dragJournal(arg)
 	else
-		usage(word==""and"/dh window takes journal, recap, toast, tooltip, map, addons, minimap, key, hover, link, match, chat, bindings, menu, close, rect or size"
+		usage(word==""and"/dh window takes journal, look, recap, toast, tooltip, map, addons, minimap, escape, grip, key, hover, link, match, chat, bindings, menu, close, rect, size or drag"
 			or("unknown window word %q"):format(word))
 	end
 end

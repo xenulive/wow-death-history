@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -11,51 +11,40 @@ local PVP_TYPES={battleground=true,arena=true,worldpvp=true}
 
 local KILLER_FIELDS={"kind","name","class","spellId","environment","from"}
 
-local MATCH_FIELDS={"kind","id","format","label","openedEpoch","completedEpoch"}
+local MATCH_AT={
+	peer="WowPvpHistoryAPI",version=CONTRACT,call="MatchAt",
+	fields={"kind","id","format","label","openedEpoch","completedEpoch"},
+}
+local OPEN_MATCH={peer="WowPvpHistoryAPI",version=CONTRACT,call="OpenMatch"}
 local MATCH_KINDS={match=true,world=true}
 
 local function str(v)
 	return type(v)=="string"and v or nil
 end
 
-local function peer(fn)
-	local api=rawget(_G,"WowPvpHistoryAPI")
-	if type(api)~="table"or type(api.version)~="number"or api.version<CONTRACT then
-		return nil
-	end
-	return type(api[fn])=="function"and api or nil
-end
+local lastAsked=nil
 
 function A.pvpAsks(rec)
 	return type(rec)=="table"and PVP_TYPES[A.classify(rec)]==true
 end
 
 function A.pvpMatch(rec)
-	local state,reason,err,match
-	if A.sandboxed()then
-		state,reason="refused","sandbox"
-	else
-		local api=peer("MatchAt")
-		if not api then
-			state="absent"
-		else
-			local ok,got,why=pcall(api.MatchAt,rec.char,rec.at)
-			if not ok then
-				state,err="threw",got
-			elseif type(got)~="table"then
-				state,reason="none",str(why)
-			elseif not MATCH_KINDS[got.kind]or got.id==nil then
-				state,reason="refused","shape"
-			else
-				match={}
-				for _,key in ipairs(MATCH_FIELDS)do
-					match[key]=got[key]
-				end
-				state="linked"
-			end
+	local state,match,reason,err="refused",nil,"sandbox",nil
+	if not A.sandboxed()then
+		state,match,reason=A.lookUp(MATCH_AT,rec.char,rec.at)
+		if state=="threw"then
+			reason,err=nil,reason
+		elseif match and MATCH_KINDS[match.kind]and match.id~=nil then
+			state="linked"
+		elseif match then
+			state,match,reason="refused",nil,"shape"
 		end
 	end
-	A.trace("pvphistory",{id=rec.id,state=state,reason=reason,err=err},"data")
+	local asked=table.concat({tostring(rec.id),state,tostring(reason),tostring(err)}," ")
+	if asked~=lastAsked then
+		lastAsked=asked
+		A.trace("pvphistory",{id=rec.id,state=state,reason=reason,err=err},"data")
+	end
 	return match,state
 end
 
@@ -68,20 +57,15 @@ function A.pvpMatchText(match)
 end
 
 function A.openPvpMatch(rec,match)
-	local opened,reason,err=false,nil,nil
-	local api=peer("OpenMatch")
-	if not api then
-		reason="absent"
-	else
-		local ok,got,why=pcall(api.OpenMatch,match.kind,match.id)
-		if not ok then
-			reason,err="threw",got
-		elseif got==true then
-			opened=true
-		else
-			reason=str(why)or"refused"
-		end
+	local state,_,reason=A.lookUp(OPEN_MATCH,match.kind,match.id)
+	local opened,err=state=="answered",nil
+	if state=="threw"then
+		err=reason
 	end
+	if state=="threw"or state=="absent"then
+		reason=state
+	end
+	lastAsked=nil
 	A.trace("pvphistory",{id=rec.id,opened=opened,reason=reason,err=err},"data")
 	return opened
 end
@@ -106,7 +90,8 @@ function DeathHistoryAPI.DeathsBetween(guid,fromEpoch,toEpoch)
 	if A.sandboxed()then
 		return nil,"sandbox"
 	end
-	if type(guid)~="string"or type(fromEpoch)~="number"or type(toEpoch)~="number"then
+	if type(guid)~="string"or type(fromEpoch)~="number"or type(toEpoch)~="number"
+		or not A.readable(guid)or not A.readable(fromEpoch)or not A.readable(toEpoch)then
 		return nil,"args"
 	end
 	local db=A.savedDB()
@@ -132,6 +117,9 @@ end
 function DeathHistoryAPI.OpenDeath(id)
 	if A.sandboxed()then
 		return false,"sandbox"
+	end
+	if not A.readable(id)then
+		return false,"args"
 	end
 	local rec=A.find(id)
 	if not rec then

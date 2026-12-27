@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -9,17 +9,6 @@ function A.sandboxed()
 	return A.sandbox~=nil
 end
 
-local function deepCopy(value)
-	if type(value)~="table"then
-		return value
-	end
-	local copy={}
-	for key,inner in pairs(value)do
-		copy[key]=deepCopy(inner)
-	end
-	return copy
-end
-
 local REPAINTS={
 	{"index","dropKillerIndex"},
 	{"toast","dropToast"},
@@ -27,8 +16,15 @@ local REPAINTS={
 	{"map","redrawMap"},
 	{"broker","brokerRefresh"},
 	{"look","restoreLook"},
+	{"layout","layoutReplaced"},
 	{"palette","repaintPalette"},
 }
+
+function A.layoutReplaced()
+	if A.largeText()~=(A.setting("largeText")==true)then
+		A.journalRelayout("sandbox")
+	end
+end
 
 function A.storeReplaced()
 	for _,step in ipairs(REPAINTS)do
@@ -49,8 +45,8 @@ function A.startSandbox()
 	end
 	local sandbox={
 		schema=A.SCHEMA,deaths={},chars={},nextId=0,pruned=0,
-		settings=type(db.settings)=="table"and deepCopy(db.settings)or nil,
-		ui=type(db.ui)=="table"and deepCopy(db.ui)or nil,
+		settings=type(db.settings)=="table"and A.deepCopy(db.settings)or nil,
+		ui=type(db.ui)=="table"and A.deepCopy(db.ui)or nil,
 	}
 	A.sandbox=sandbox
 	A.storeReplaced()

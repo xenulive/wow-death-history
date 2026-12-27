@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -39,6 +39,7 @@ local DETAIL_RISE=174+FOOT_BAND
 local LIST_X,LIST_RIGHT=14,18
 local PANE={min=760,right=16,gap=12,drop=3,least=418}
 local ALL="all"
+local TYPED="journal:typed"
 local DEATHS,INSTANCES,STATS,ABOUT,SETTINGS="deaths","instances","stats","about","settings"
 local LEFT_TABS={
 	{key=DEATHS,label="Deaths"},
@@ -230,17 +231,6 @@ local function entryFor(rec,pos,chars)
 	return entry
 end
 
-local function passes(entry,needle,anyType,anyChar)
-	local rec=entry.rec
-	if not anyType and view.type~=ALL and A.classify(rec)~=view.type then
-		return false
-	end
-	if not anyChar and view.char~=ALL and rec.char~=view.char then
-		return false
-	end
-	return needle==""or entry.haystack:find(needle,1,true)~=nil
-end
-
 local sortKey="when"
 
 local function ascending(a,b)
@@ -344,16 +334,6 @@ local function paintTypeStrip(counts,total)
 	end
 end
 
-local function typeCounts(entries)
-	local counts,total={},0
-	for _,entry in ipairs(entries)do
-		local kind=A.classify(entry.rec)
-		counts[kind]=(counts[kind]or 0)+1
-		total=total+1
-	end
-	return counts,total
-end
-
 local function paintNarrow()
 	local n=view.narrow
 	if n and view.tab==DEATHS then
@@ -441,7 +421,7 @@ local function paintDetail()
 	local rec=pane and view.selected or nil
 	shown(journal.detailArea,pane)
 	local editing=rec~=nil and view.editing==rec
-	local typable=rec~=nil and not A.newer and not A.sandboxed()and A.killerTypable(rec)
+	local typable=rec~=nil and not A.held and not A.sandboxed()and A.killerTypable(rec)
 	shown(journal.typeKiller,typable)
 	shown(journal.killerBox,editing)
 	shown(journal.killerHint,editing)
@@ -1091,29 +1071,61 @@ local function charMenu(counts,total)
 	return choices
 end
 
-local function refresh()
+local lastFold
+
+local function foldOf(passed)
+	local stamp,today=A.deathsStamp(),A.todayWindow()
+	local same=lastFold and lastFold.stamp==stamp and lastFold.today==today and#lastFold.records==#passed
+	if same then
+		for i,entry in ipairs(passed)do
+			if lastFold.records[i]~=entry.rec then
+				same=false
+				break
+			end
+		end
+	end
+	if same then
+		return lastFold,"held"
+	end
+	local records={}
+	for i,entry in ipairs(passed)do
+		records[i]=entry.rec
+	end
+	lastFold={records=records,stats=A.stats(records),stamp=stamp,today=today}
+	return lastFold,"counted"
+end
+
+local function refresh(source)
+	local started=type(debugprofilestop)=="function"and debugprofilestop()or nil
+	local listed,folded=0,"none"
+	A.afterTyping(TYPED)
 	local needle=view.search:lower()
 	local db=A.db()
-	local passed,anyType={},{}
+	local passed={}
 	if not PAGES[view.tab]then
-		local charCounts,charTotal={},0
+		local kinds,kindTotal,charCounts,charTotal={},0,{},0
 		for _,entry in ipairs(view.all)do
-			if passes(entry,needle)then
-				passed[#passed+1]=entry
-			end
-			local narrowed=view.tab~=DEATHS or inside(entry)
-			if passes(entry,needle,true)and narrowed then
-				anyType[#anyType+1]=entry
-			end
-			if narrowed and passes(entry,needle,false,true)then
-				charTotal=charTotal+1
-				local char=entry.rec.char
-				if char~=nil then
-					charCounts[char]=(charCounts[char]or 0)+1
+			if needle==""or entry.haystack:find(needle,1,true)then
+				local char,kind=entry.rec.char,A.classify(entry.rec)
+				local kindOn=view.type==ALL or kind==view.type
+				local charOn=view.char==ALL or char==view.char
+				if kindOn and charOn then
+					passed[#passed+1]=entry
+				end
+				if view.tab~=DEATHS or inside(entry)then
+					if charOn then
+						kinds[kind],kindTotal=(kinds[kind]or 0)+1,kindTotal+1
+					end
+					if kindOn then
+						charTotal=charTotal+1
+						if char~=nil then
+							charCounts[char]=(charCounts[char]or 0)+1
+						end
+					end
 				end
 			end
 		end
-		paintTypeStrip(typeCounts(anyType))
+		paintTypeStrip(kinds,kindTotal)
 		A.setDropdownChoices(journal.charMenu,charMenu(charCounts,charTotal),view.char)
 	else
 		A.setDropdownChoices(journal.charMenu,journal.charMenu.choices,view.char)
@@ -1121,19 +1133,18 @@ local function refresh()
 	if PAGES[view.tab]then
 		view.entries={}
 	elseif view.tab==STATS then
-		local records={}
-		for i,entry in ipairs(passed)do
-			records[i]=entry.rec
-		end
-		local stats=A.stats(records)
-		view.statRecords,view.statFold=records,stats
-		journal.footer:SetText(count(stats.count,"death").." counted")
+		local fold
+		fold,folded=foldOf(passed)
+		view.statRecords,view.statFold=fold.records,fold.stats
+		listed=#passed
+		journal.footer:SetText(count(view.statFold.count,"death").." counted")
 	elseif view.tab==INSTANCES then
 		local ok,deaths,instances=pcall(A.paintInstancesTab,journal,passed)
 		if not ok then
 			A.drop("paint:instances",deaths)
 		end
 		deaths,instances=ok and deaths or 0,ok and instances or 0
+		listed=deaths
 		journal.footer:SetText(count(deaths,"death").." in "..count(instances,"instance"))
 	else
 		local entries={}
@@ -1144,12 +1155,10 @@ local function refresh()
 		end
 		sortKey=view.sort
 		table.sort(entries,view.descending and descending or ascending)
-		view.entries=entries
-		local records={}
-		for i,entry in ipairs(passed)do
-			records[i]=entry.rec
-		end
-		view.deathsFold=A.stats(records)
+		view.entries,listed=entries,#entries
+		local fold
+		fold,folded=foldOf(passed)
+		view.deathsFold=fold.stats
 		local stored=db and type(db.deaths)=="table"and#db.deaths or 0
 		journal.footer:SetText(("%d of %d deaths, %d pruned"):format(#entries,stored,db and A.num(db.pruned)or 0))
 	end
@@ -1171,9 +1180,12 @@ local function refresh()
 	paintStart()
 	BAND.paintDeaths(view.deathsFold)
 	remember()
+	A.trace("journal-paint",{source=source,n=listed,state=folded,
+		ms=started and A.unitFigure(debugprofilestop()-started)or nil},"ui")
 end
 
 local function rebuild()
+	lastFold=nil
 	local db=A.db()
 	local all,chars={},db and db.chars
 	for i,rec in ipairs(db and type(db.deaths)=="table"and db.deaths or{})do
@@ -1193,19 +1205,25 @@ local function onTypeTab(button)
 	end
 	view.type=button.typeKey
 	view.offset=0
-	refresh()
+	refresh("filter")
 end
 
 local function setChar(guid)
 	view.char=guid
 	view.offset=0
-	refresh()
+	refresh("filter")
 end
 
-local function onSearch(box)
+local function onSearch(box,typed)
+	if typed==false then
+		return
+	end
 	view.search=box:GetText()
 	view.offset=0
-	refresh()
+	remember()
+	A.afterTyping(TYPED,A.SEARCH_PAINT,function()
+		refresh("typed")
+	end)
 end
 
 local function onHeader(button)
@@ -1215,7 +1233,7 @@ local function onHeader(button)
 		view.sort,view.descending=button.key,false
 	end
 	view.offset=0
-	refresh()
+	refresh("sort")
 end
 
 local revealIndex
@@ -1224,7 +1242,7 @@ local function openDeaths(narrow,rec)
 	view.narrow=narrow
 	view.tab,view.offset,view.editing=DEATHS,0,nil
 	view.selected=rec or view.selected
-	refresh()
+	refresh("filter")
 	for i,entry in ipairs(view.entries)do
 		if entry.rec==view.selected then
 			revealIndex(i)
@@ -1273,7 +1291,7 @@ local function onKillerEnter(box)
 	end
 	closeKillerBox()
 	rebuild()
-	refresh()
+	refresh("store")
 end
 
 local function onKillerEscape()
@@ -1283,7 +1301,7 @@ end
 
 local function onClear()
 	view.narrow,view.offset=nil,0
-	refresh()
+	refresh("filter")
 end
 
 local function onTab(tab)
@@ -1292,7 +1310,7 @@ local function onTab(tab)
 	if left~=view.tab then
 		leavePage(left)
 	end
-	refresh()
+	refresh("open")
 end
 
 local function onStatsPage(key)
@@ -1307,6 +1325,7 @@ end
 
 local function onHide()
 	leavePage(view.tab)
+	A.afterTyping(TYPED)
 	A.recapTip.hide(journal.recapHover)
 end
 
@@ -1605,7 +1624,7 @@ end
 
 local function relayout(f)
 	if layout(f)and f:IsShown()then
-		refresh()
+		refresh("layout")
 	end
 end
 
@@ -1942,10 +1961,10 @@ local function build()
 	end
 	PanelTemplates_SetTab(f,1)
 
-	A.attachResize(f,KIND,onResized,rowsFor)
+	A.attachResize(f,KIND,onResized)
 	layout(f)
 
-	tinsert(UISpecialFrames,NAME)
+	A.closeOnEscape(NAME)
 	return f
 end
 
@@ -2012,7 +2031,7 @@ A.journalInstancesApi={
 	end,
 }
 
-function A.openJournal(rec,tab,search)
+function A.openJournal(rec,tab,search,source)
 	local statsPage
 	if tab==CAUSES or tab==CHARTS then
 		tab,statsPage=STATS,tab
@@ -2051,7 +2070,7 @@ function A.openJournal(rec,tab,search)
 	view.selected=rec or A.last()
 	A.applyStoredGeometry(KIND)
 	layout(f)
-	refresh()
+	refresh(source or"open")
 	if rec then
 		reveal()
 	end
@@ -2074,10 +2093,10 @@ function A.refreshJournal(rec)
 	if PAGES[view.tab]then
 		rebuild()
 		view.selected=rec or A.last()
-		refresh()
+		refresh("store")
 		return
 	end
-	A.openJournal(rec)
+	A.openJournal(rec,nil,nil,"store")
 end
 
 function A.journalTab()
@@ -2087,6 +2106,7 @@ end
 function A.journalReplaced()
 	if journal then
 		clearFilters(journal)
+		remember()
 	end
 	A.refreshJournal()
 end
@@ -2098,7 +2118,7 @@ function A.journalRedraw()
 	end
 	if journal and journal:IsShown()then
 		rebuild()
-		refresh()
+		refresh("layout")
 	end
 end
 
@@ -2109,7 +2129,7 @@ function A.journalRelayout(key)
 		journal.laidW,journal.laidH=nil,nil
 		layout(journal)
 		if journal:IsShown()then
-			refresh()
+			refresh("layout")
 		end
 	end
 	A.trace("layout",{
@@ -2167,7 +2187,7 @@ function A.sizeJournal(width,height,stored,source)
 	end
 	local geometry,state
 	if stored then
-		geometry,state=A.dropTypedSize(KIND),"dropped"
+		geometry,state=A.dropSessionSize(KIND),"dropped"
 	elseif width==nil then
 		geometry,state=A.resetWindowSize(KIND)
 	else
@@ -2182,15 +2202,13 @@ function A.sizeJournal(width,height,stored,source)
 	return A.roundUnits(geometry.width),A.roundUnits(geometry.height),view.rows
 end
 
-function A.resetJournalGeometry()
-	if not journal then
-		local state=A.setStoredGeometry(KIND,nil)
-		A.trace("resize",{source="reset",state=state},"data")
-		return state~="refused"
+function A.placeJournal(x,y)
+	local f=window()
+	if not f then
+		return nil
 	end
-	pcall(journal.ClearAllPoints,journal)
-	pcall(journal.SetPoint,journal,"CENTER",UIParent,"CENTER",0,0)
-	return A.sizeJournal(nil,nil,nil,"reset")~=nil
+	pcall(f.ClearAllPoints,f)
+	return(pcall(f.SetPoint,f,"CENTER",UIParent,"CENTER",x,y))
 end
 
 function A.raiseRecapTip()

@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -38,7 +38,7 @@ local function ask()
 				end
 			end
 		end
-		local tok,terr=pcall(after,QUIET_SECONDS,unquiet)
+		local tok,terr=pcall(after,QUIET_SECONDS,A.timed("played",unquiet))
 		if not tok then
 			A.drop("timer:played",terr)
 			unquiet()
@@ -97,7 +97,7 @@ A.on("TIME_PLAYED_MSG",function(total,level)
 	end
 	local wrote,how=A.notePlayed(total)
 	A.trace("played",{op="answer",state=wrote and how or nil,reason=not wrote and how or nil},"data")
-	if quieted and not pcall(C_Timer.After,0,unquiet)then
+	if quieted and not pcall(C_Timer.After,0,A.timed("played",unquiet))then
 		unquiet()
 	end
 end)

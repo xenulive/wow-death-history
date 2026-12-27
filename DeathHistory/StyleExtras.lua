@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -384,16 +384,6 @@ function A.applyLargeText()
 	return fallen
 end
 
-local labelMeasure
-
-function A.labelWidth(text,role)
-	if not labelMeasure then
-		labelMeasure=UIParent:CreateFontString(nil,"ARTWORK")
-	end
-	A.style(labelMeasure,role or"cardText","text")
-	return A.measureText(labelMeasure,tostring(text or""))
-end
-
 function A.measureText(measure,text)
 	if type(measure)=="table"and type(measure.GetStringWidth)=="function"then
 		measure:SetText(text)
@@ -403,16 +393,6 @@ function A.measureText(measure,text)
 		end
 	end
 	return#text*6
-end
-
-function A.sizeSectionList(list)
-	local widest=0
-	for i=1,#list.choices do
-		widest=math.max(widest,A.labelWidth(list.choices[i].label,"label"))
-	end
-	local width=math.ceil(widest)+A.metric("sectionIndent")*2
-	list:SetWidth(width)
-	return width
 end
 
 local PANEL_TAB_IDLE={"Left","Middle","Right"}
@@ -498,7 +478,6 @@ end
 local REDRAWS={
 	{"tabs","applyPanelTabs"},
 	{"journal","journalRedraw"},
-	{"settings","repaintSettingsTab"},
 	{"map","redrawMap"},
 	{"broker","brokerRefresh"},
 }
@@ -544,15 +523,10 @@ local function canStore(asked)
 	return true
 end
 
-function A.notifyThemeSetting()
-	A.notifySettingsPage("theme")
-end
-
 function A.notifyDenseRowsSetting()
 	if A.journalRelayout then
 		A.journalRelayout("denseRows")
 	end
-	A.notifySettingsPage("denseRows")
 end
 
 function A.chooseTheme(name,asked)
@@ -603,10 +577,10 @@ function A.keepLook()
 	local db=A.savedDB and A.savedDB()
 	local ui=type(db)=="table"and type(db.ui)=="table"and db.ui or nil
 	lookBefore={hadUi=ui~=nil,theme=ui and ui.theme,denseRows=ui and ui.denseRows,
-		typePalette=ui and ui.typePalette}
+		typePalette=ui and ui.typePalette,windowScale=ui and ui.windowScale}
 	if A.trace then
 		A.trace("look",{op="kept",theme=lookBefore.theme or"blizzard",dense=lookBefore.denseRows==true,
-			types=lookBefore.typePalette or A.defaultTypePalette()},"data")
+			types=lookBefore.typePalette or A.defaultTypePalette(),scale=lookBefore.windowScale or 100},"data")
 	end
 	return true
 end
@@ -625,16 +599,23 @@ function A.restoreLook()
 		db.ui={}
 	end
 	local denseMoved=(db.ui.denseRows==true)~=(held.denseRows==true)
+	local scaleMoved=db.ui.windowScale~=held.windowScale
 	db.ui.theme,db.ui.denseRows,db.ui.typePalette=held.theme,held.denseRows,held.typePalette
+	db.ui.windowScale=held.windowScale
 	if not held.hadUi and next(db.ui)==nil then
 		db.ui=nil
 	end
 	if denseMoved and A.journalRelayout then
 		pcall(A.journalRelayout,"denseRows")
 	end
+	if scaleMoved then
+		pcall(A.applyStoredGeometry,"journal")
+		pcall(A.notifyWindowScaleSetting)
+	end
+	pcall(A.notifySettingsPage)
 	if A.trace then
 		A.trace("look",{op="restored",theme=held.theme or"blizzard",dense=held.denseRows==true,
-			types=held.typePalette or A.defaultTypePalette()},"data")
+			types=held.typePalette or A.defaultTypePalette(),scale=held.windowScale or 100},"data")
 	end
 	return true
 end

@@ -1,11 +1,11 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
 -- License: MIT, see LICENSE
 local ADDON,A=...
 
-A.PANEL_WORDS={map=true,addons=true,bindings=true,close=true,settings=true}
+A.PANEL_WORDS={map=true,zonemap=true,addons=true,bindings=true,close=true,settings=true}
 
 local lastWord,lastAt
 
@@ -93,7 +93,7 @@ function A.controlWord()
 	A.trace("control",{fn=CONTROL_FN,state="called",err=not ok and A.errorText(err)or nil},"data")
 	A.say(("debug forbidden: %s called from addon code; the game's popup names DeathHistory where it refused, and Ignore closes it"):format(CONTROL_FN))
 	local mine=controlToken
-	C_Timer.After(CONTROL_WAIT,function()
+	C_Timer.After(CONTROL_WAIT,A.timed("control",function()
 		if controlToken~=mine then
 			return
 		end
@@ -106,5 +106,5 @@ function A.controlWord()
 			A.trace("control",{fn=CONTROL_FN,state="unrefused"},"data")
 			A.say(("debug forbidden: unrefused, no refusal of %s arrived, so a missing blocked entry this session reads nothing"):format(CONTROL_FN))
 		end
-	end)
+	end))
 end

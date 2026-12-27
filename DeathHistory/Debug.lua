@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -14,16 +14,18 @@ local ALIASES={ui="data"}
 local FIELD_MAX=80
 
 local FIELDS={
+	"version","client","gameBuild","interface",
 	"id","simulated","guard",
 	"from","kind","class",
 	"missing",
 	"how","seconds",
 	"op","n","held","moved","bytes","removals",
+	"mapID",
 	"len","edits",
 	"source","link",
 	"earlier","set",
 	"via",
-	"state","angle","x","y",
+	"state","angle","x","y","was",
 	"lines","frame",
 	"page",
 	"headline",
@@ -34,17 +36,15 @@ local FIELDS={
 	"segments","handed","withdrawn","credits","unread","desc",
 	"recordCols",
 	"byCharRows","byCharMore",
-	"toast","toastSeconds","toastRightClick","mapPoints","mapHeatmap","mapMarker","mapMarkerColor","tooltip","loginLine","minimap","stored","latest",
-	"pinned","slot",
-	"restoreArmed","resetArmed",
-	"bestsLine","unitMenu","chatWindow","soundBest","soundSaved","rememberTab","rememberFilters",
-	"windowScale","largeText","clock","recorded",
-	"find","pages","inert","content","room",
-	"fell",
+	"setting","value",
+	"windowShown","gameMenuShown","nextWidth","nextHeight","refused","inside","covered",
+	"stored","latest","pinned","slot","restoreArmed","resetArmed",
+	"clock","windowScale",
+	"chatWindow","fell",
 	"cue","played",
 	"button","action",
 	"shown",
-	"scale","bodySize","rowHeight","fallen",
+	"largeText","scale","bodySize","rowHeight","fallen",
 	"theme","types","dense","asked","regions","hint","phrases",
 	"constants","ceiling","generated","band","ms","share","roomArmed",
 	"build","named","hero","pvp",
@@ -60,15 +60,23 @@ local FIELDS={
 	"charW",
 	"fn","refusedFn","combat","word","since",
 	"opened",
+	"peer","call",
 	"inView",
 	"art","textureRead","alpha","level","levelAbove","cursorSet","tinted","gripSeat","gripX","gripY",
 	"tabLabel","tabAsked","tabFloor","tabWidth","need","typePalette",
 	"titleSize","titleBoxTop","titleBoxBottom","barTop","barBottom","clearAbove","clearBelow","titleMeasured",
 	"titleFit","longest","anchor","check",
+	"key","point","entries",
+	"host","members",
 	"reason",
 	"err",
 	"rep","lastAt",
 }
+
+local KNOWN={}
+for _,key in ipairs(FIELDS)do
+	KNOWN[key]=key~="rep"and key~="lastAt"or nil
+end
 
 local tracing=false
 
@@ -109,29 +117,36 @@ function A.errorText(err)
 	return text
 end
 
-local function rings()
+local checkedLog
+
+local function rings(cat)
 	local char=A.charStore
 	if type(char)~="table"then
 		return nil
+	end
+	local ring=cat and checkedLog and char.debug==checkedLog and checkedLog[cat]
+	if type(ring)=="table"and type(ring.current)=="table"and(ring.previous==nil or type(ring.previous)=="table")then
+		return checkedLog
 	end
 	local log=char.debug
 	if type(log)~="table"then
 		log={}
 		char.debug=log
 	end
-	for _,cat in ipairs(CATEGORIES)do
-		local ring=log[cat]
-		if type(ring)~="table"then
-			ring={}
-			log[cat]=ring
+	for _,name in ipairs(CATEGORIES)do
+		local held=log[name]
+		if type(held)~="table"then
+			held={}
+			log[name]=held
 		end
-		if type(ring.current)~="table"then
-			ring.current={}
+		if type(held.current)~="table"then
+			held.current={}
 		end
-		if ring.previous~=nil and type(ring.previous)~="table"then
-			ring.previous=nil
+		if held.previous~=nil and type(held.previous)~="table"then
+			held.previous=nil
 		end
 	end
+	checkedLog=log
 	return log
 end
 
@@ -139,8 +154,13 @@ local function same(last,entry)
 	if last.ev~=entry.ev then
 		return false
 	end
-	for _,key in ipairs(FIELDS)do
-		if key~="rep"and key~="lastAt"and last[key]~=entry[key]then
+	for key,value in pairs(entry)do
+		if KNOWN[key]and last[key]~=value then
+			return false
+		end
+	end
+	for key in pairs(last)do
+		if KNOWN[key]and entry[key]==nil then
 			return false
 		end
 	end
@@ -156,15 +176,15 @@ local function now()
 end
 
 local function write(ev,fields,cat)
-	local log=rings()
+	local log=rings(cat)
 	if not log then
 		return false
 	end
 	local entry={cat=cat,ev=tostring(ev),at=now()}
 	if type(fields)=="table"then
-		for _,key in ipairs(FIELDS)do
-			if key~="rep"and key~="lastAt"then
-				entry[key]=scalar(fields[key])
+		for key,value in pairs(fields)do
+			if KNOWN[key]then
+				entry[key]=scalar(value)
 			end
 		end
 	end

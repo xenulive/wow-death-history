@@ -2,7 +2,7 @@
 
 [![publish](https://github.com/xenulive/wow-death-history/actions/workflows/publish.yml/badge.svg)](https://github.com/xenulive/wow-death-history/actions/workflows/publish.yml)
 
-**A World of Warcraft addon that remembers every death on every character you play.**
+**Every death, every killer, every corpse run, remembered.**
 
 Each time you die, DeathHistory saves what killed you, the hits that did it, where it happened, your
 talent build and how you came back. Every death on every character goes into one journal, so you can
@@ -38,7 +38,7 @@ companion app.
   stay dead, how you come back, and whether you die more alone or grouped, with charts of your deaths
   by day or week, by character and by type.
 - Every death on the world map, as a dot, skull, gravestone or cross in the color you pick, over a
-  heatmap glowing where you die most.
+  heatmap glowing where you die most, and the same on the Zone Map Shift-M opens.
 - When you come back to life, a short message names what killed you and how many times it has, and you
   can drag it where you want it. The
   tooltip of a creature or player that has killed you says how often and when last, and its right-click
@@ -48,11 +48,12 @@ companion app.
   and a click opens that match in PvPHistory, which can open the deaths of a match here in turn.
 - Every death is kept, with no limit. A line at login warns you as your deaths fill the saved file, and
   a copy in each character's own file, written when you log out, brings them back if the game ever loses
-  the main one.
+  the main one. Every character that had deaths in it is told at login.
 - The **Settings** tab holds every setting on seven pages with a find box, among them a flat dark look,
   shorter rows and death type colors told apart under color blindness.
-- A minimap button, an entry in the addon menu beside the minimap, a key you can bind, and a feed of
-  today's deaths for an addon that shows a data bar.
+- A minimap button with a right-click menu, an entry in the addon menu beside the minimap, a key you can
+  bind, and a feed of today's deaths for an addon that shows a data bar. With PvPHistory installed, the
+  two minimap buttons fold into one, or stay apart if you prefer.
 
 <p align="center">
   <img src="screenshots/02-stats-overview.png" alt="The Stats tab's Overview page" width="720">
@@ -104,7 +105,7 @@ The commands you'll use most:
 | `/dh stats` | Prints your death stats |
 | `/dh killer <number> <name>` | Types the killer of a death the game didn't name |
 | `/dh settings` | Opens the settings |
-| `/dh size` | Shows how much room is left in the saved file |
+| `/dh size` | Shows how much room is left in your saved deaths, and how full this character's own saved file is |
 | `/dh backup` | Shows what your character's copy of your deaths holds |
 | `/dh restore` | Brings your deaths back from that copy |
 
@@ -166,4 +167,4 @@ The bundled Barlow Semi Condensed and IBM Plex Mono fonts are under the
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This addon is not affiliated with or
 endorsed by Blizzard.
 
-<!-- reviewed at 0.54.3 -->
+<!-- reviewed at 0.61.0 -->

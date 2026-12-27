@@ -1,193 +1,264 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
 -- License: MIT, see LICENSE
 local _,A=...
 
-local BUTTON_NAME="DeathHistoryMinimapButton"
-
-local DEFAULT_ANGLE=260
-
-local RADIUS_PADDING=5
-
-local FALLBACK_MINIMAP_SIZE=140
-
-local DRAG_HINT="Drag: move \194\183 Shift-drag: place anywhere"
-
-local button
-
 local wordTip={frame=nil,up=false}
 
-local function uiState(create)
-	local db=A.db()
-	if not db then
-		return nil
-	end
-	if create then
-		if not A.writable()then
-			return nil
-		end
-		db.ui=type(db.ui)=="table"and db.ui or{}
-	end
-	return type(db.ui)=="table"and db.ui or nil
+local function uiTable()
+	return A.UI_CONFIG.ui()
 end
 
 local function finite(value)
 	return type(value)=="number"and value==value and value~=math.huge and value~=-math.huge
 end
 
-local function storedAngle()
-	local ui=uiState(false)
-	local angle=ui and tonumber(ui.minimapAngle)
-	if not finite(angle)then
-		return DEFAULT_ANGLE
+local function openTab(tab)
+	if not A.openJournal(nil,tab)then
+		A.say("the journal could not be built. /deathhistory drops says why")
 	end
-	return angle%360
 end
 
-local function storedFree()
-	local ui=uiState(false)
+local MENU_ENTRIES={
+	{kind="title",text=A.displayName()},
+	{kind="button",text="Death journal",run=function()A.toggleJournal()end},
+	{kind="button",text="Instances",run=function()openTab("instances")end},
+	{kind="button",text="Stats",run=function()openTab("stats")end},
+	{kind="divider"},
+	{kind="button",text="Settings",run=function()openTab("settings")end},
+	{kind="divider"},
+	{kind="button",text="Reset button position",run=function()A.runSetting("minimapReset")end},
+	{
+		kind="button",
+		text="Hide this button",
+		run=function()
+			if not A.changeSetting("minimapShown",false)then
+				A.say("the button could not be hidden: "..A.refusedText(select(2,A.writable())))
+				return
+			end
+			A.say("minimap button hidden. /dh settings opens the switch that shows it again")
+		end,
+	},
+}
+
+function A.minimapMenuEntries()
+	return MENU_ENTRIES
+end
+
+function A.minimapMenuFallback()
+	openTab("settings")
+end
+
+function A.minimapAngleReadout()
+	local ui=uiTable()
+	local angle=ui and ui.minimapAngle
 	local held=ui and ui.minimapFree
-	if type(held)~="table"then
-		return nil
-	end
-	local x,y=tonumber(held.x),tonumber(held.y)
-	if not(finite(x)and finite(y))then
-		return nil
-	end
-	return x,y
+	local free=type(held)=="table"and("%s,%s"):format(tostring(held.x),tostring(held.y))or"absent"
+	return("angle=%s free=%s"):format(angle~=nil and tostring(angle)or"absent",free)
 end
 
-local function storedShown()
-	local ui=uiState(false)
+function A.minimapSetAngle(degrees)
+	if not A.sandboxed()then
+		return false,"sandbox"
+	end
+	if not(finite(degrees)and degrees>=0 and degrees<360)then
+		return false,"range"
+	end
+	local ui=uiTable()
 	if not ui then
-		return true
+		return false,"refused"
 	end
-	return ui.minimapShown~=false
+	local held,was=ui.minimapFree,ui.minimapAngle
+	ui.minimapFree=nil
+	ui.minimapAngle=degrees%360
+	if type(held)=="table"then
+		A.trace("minimap/angle",{state="set",angle=degrees,was="free",x=held.x,y=held.y},"data")
+	else
+		A.trace("minimap/angle",{state="set",angle=degrees,was=was==nil and"absent"or was},"data")
+	end
+	A.applyMinimapState()
+	return true
 end
 
-local function place()
-	if not(button and Minimap)then
-		return false
+function A.minimapAngleBack()
+	if not A.sandboxed()then
+		return false,"sandbox"
 	end
-
-	return(pcall(function()
-		local x,y=storedFree()
-		if x and UIParent then
-			button:ClearAllPoints()
-			button:SetPoint("CENTER",UIParent,"BOTTOMLEFT",x,y)
-			return
+	local entries=A.debugEntries()
+	local set
+	for i=#entries,1,-1 do
+		local e=entries[i]
+		if e.ev=="minimap/angle"and e.state=="set"then
+			set=e
+			break
 		end
-
-		local width=Minimap:GetWidth()or FALLBACK_MINIMAP_SIZE
-		local height=Minimap:GetHeight()or FALLBACK_MINIMAP_SIZE
-		local radius=(math.min(width,height)*0.5)+RADIUS_PADDING
-		local radians=math.rad(storedAngle())
-
-		button:ClearAllPoints()
-		button:SetPoint("CENTER",Minimap,"CENTER",
-			math.cos(radians)*radius,math.sin(radians)*radius)
-	end))
-end
-
-local function dragged()
-	if not(button and Minimap and GetCursorPosition)then
-		return
 	end
-
-	pcall(function()
-		local scale=Minimap:GetEffectiveScale()or 1
-		if scale==0 then
-			return
-		end
-		local cursorX,cursorY=GetCursorPosition()
-		local centerX,centerY=Minimap:GetCenter()
-		if not(cursorX and cursorY and centerX and centerY)then
-			return
-		end
-
-		local ui=uiState(true)
-		if not ui then
-			return
-		end
+	if not set then
+		return false,"none"
+	end
+	local ui=uiTable()
+	if not ui then
+		return false,"refused"
+	end
+	local x,y=tonumber(set.x),tonumber(set.y)
+	if set.was=="free"and finite(x)and finite(y)then
+		ui.minimapFree={x=x,y=y}
+	else
 		ui.minimapFree=nil
-		ui.minimapAngle=math.deg(math.atan2((cursorY/scale)-centerY,
-			(cursorX/scale)-centerX))%360
-		place()
+		local angle=tonumber(set.was)
+		ui.minimapAngle=finite(angle)and angle or nil
+	end
+	A.trace("minimap/angle",{state="back",was=set.was},"data")
+	A.applyMinimapState()
+	return true
+end
+
+local function unreached()
+	return A.minimapState().grouped and"grouped"or"no-button"
+end
+
+function A.minimapGroupReadout()
+	local held=A.minimapGroupState()
+	local place="no place of its own"
+	if held.free then
+		place="free of the minimap"
+	elseif held.angle then
+		place="at "..A.minimapAngleText(held.angle)
+	end
+	return("%s, %d %s, %s chosen, the menu %s, %s"):format(
+		held.grouped and("grouped under "..tostring(held.host))or"not grouped",
+		held.members,held.members==1 and"member"or"members",
+		held.separate and"separate buttons"or"one button",
+		held.open and"open"or"closed",place)
+end
+
+local function groupFrame()
+	local held=A.minimapGroupState()
+	if not held.grouped then
+		return nil,"not-grouped"
+	end
+	local frame=held.host=="DeathHistory"and rawget(_G,"DeathHistoryMinimapGroupButton")or nil
+	if type(frame)~="table"then
+		return nil,"not-host"
+	end
+	return frame
+end
+
+local function tooltipWidth(getter)
+	local ok,text=pcall(function()
+		local width=GameTooltip[getter](GameTooltip)
+		return finite(width)and("%.0f"):format(width)or"unread"
 	end)
+	return ok and text or"unread"
 end
 
-local function draggedFree()
-	if not(button and Minimap and GetCursorPosition)then
-		return
-	end
-
-	pcall(function()
-		local scale=Minimap:GetEffectiveScale()or 1
-		if scale==0 then
-			return
+local function hoverWidth(frame)
+	local ok,text=pcall(function()
+		frame:GetScript("OnEnter")(frame)
+		if not(GameTooltip:IsShown()and GameTooltip:GetOwner()==frame)then
+			return"no tooltip"
 		end
-		local cursorX,cursorY=GetCursorPosition()
-		if not(cursorX and cursorY)then
-			return
-		end
-
-		local ui=uiState(true)
-		if not ui then
-			return
-		end
-		ui.minimapFree={x=cursorX/scale,y=cursorY/scale}
-		place()
+		return("%s asked, %s drawn"):format(tooltipWidth("GetMinimumWidth"),tooltipWidth("GetWidth"))
 	end)
+	pcall(function()frame:GetScript("OnLeave")(frame)end)
+	return ok and text or"unread"
 end
 
-local function shiftHeld()
-	if type(IsShiftKeyDown)~="function"then
-		return false
+function A.minimapGroupHover()
+	local group,why=groupFrame()
+	if not group then
+		return nil,why
 	end
-	local ok,held=pcall(IsShiftKeyDown)
-	return ok and held==true
-end
-
-local function traceDrag(free)
-	local x,y=storedFree()
-	if free and x then
-		A.trace("minimap/drag",{state="free",x=math.floor(x+0.5),y=math.floor(y+0.5)},"data")
-		return
+	local menu=A.minimapGroupMenu()
+	if not(menu and menu:IsShown())then
+		return nil,"not-open"
 	end
-	A.trace("minimap/drag",{state="circle",angle=math.floor(storedAngle()+0.5)%360},"data")
-end
-
-local function showTooltip(owner,tip)
-	tip=tip or GameTooltip
-	tip:SetOwner(owner,"ANCHOR_LEFT")
-	A.styleTooltip(tip)
-	local lines,meta=A.minimapLines()
-	local drawn
-	if type(tip.ClearLines)=="function"then
-		tip:ClearLines()
-		drawn=A.drawTooltipLines(tip,lines)
-	else
-		local first=lines[1]
-		local r,g,b=unpack(first.leftColor or{1,1,1})
-		tip:SetText(first.left,r,g,b,1)
-		local rest={}
-		for i=2,#lines do
-			rest[#rest+1]=lines[i]
+	local parts={"group button "..hoverWidth(group)}
+	for _,row in ipairs(menu.rows)do
+		if row:IsShown()then
+			parts[#parts+1]=("%s %s"):format(tostring(row.label:GetText()),hoverWidth(row))
 		end
-		drawn=1+A.drawTooltipLines(tip,rest)
 	end
-	tip:AddLine(DRAG_HINT,A.rgb("dim"))
-	drawn=drawn+1
-	tip:Show()
-	local frame=tip==GameTooltip and"game"or"own"
-	if meta.state=="empty"then
-		A.trace("minimap/tooltip",{state="empty",frame=frame},"data")
-	else
-		A.trace("minimap/tooltip",{lines=drawn,total=meta.total,frame=frame},"data")
+	return table.concat(parts,"; ")
+end
+
+function A.minimapGroupGround()
+	local group,why=groupFrame()
+	if not group then
+		return nil,why
 	end
-	return drawn
+	local ok,text=pcall(function()
+		local r,g,b,a=group.ground:GetVertexColor()
+		local wantR,wantG,wantB,wantA=A.color("minimapGround")
+		return("%.2f,%.2f,%.2f,%.2f drawn, %.2f,%.2f,%.2f,%.2f in the %s look"):format(
+			r,g,b,a,wantR,wantG,wantB,wantA,A.theme())
+	end)
+	if not ok then
+		return nil,"unread"
+	end
+	return text
+end
+
+function A.minimapSeparateSet()
+	if not A.minimapState().grouped then
+		A.trace("minimap/separate",{state="set",was="own"},"data")
+		return"own"
+	end
+	if not A.changeSetting("minimapGroup",false)then
+		return nil,"refused"
+	end
+	A.trace("minimap/separate",{state="set",was="grouped"},"data")
+	return"grouped"
+end
+
+function A.minimapSeparateBack()
+	local entries=A.debugEntries()
+	local set
+	for i=#entries,1,-1 do
+		local e=entries[i]
+		if e.ev=="minimap/separate"and e.state=="set"then
+			set=e
+			break
+		end
+	end
+	if not set then
+		return nil,"none"
+	end
+	if set.was=="grouped"and not A.changeSetting("minimapGroup",true)then
+		return nil,"refused"
+	end
+	A.trace("minimap/separate",{state="back",was=set.was},"data")
+	return set.was
+end
+
+function A.minimapMenuClick(hidden)
+	local button=A.minimapState().built and A.minimapButton()or nil
+	if not(button and button:IsVisible())then
+		return nil,unreached()
+	end
+	if hidden then
+		pcall(button.Hide,button)
+	end
+	local ok,err=pcall(button:GetScript("OnClick"),button,"RightButton")
+	if hidden then
+		pcall(button.Show,button)
+	end
+	if not ok then
+		return nil,"threw",err
+	end
+	local entries=A.debugEntries()
+	for i=#entries,1,-1 do
+		if entries[i].ev=="minimap/menu"then
+			return entries[i]
+		end
+	end
+	return nil,"no-entry"
+end
+
+function A.minimapButtonFrame()
+	return A.minimapState().built and A.minimapButton()or nil
 end
 
 local function wordTipFrame()
@@ -203,177 +274,36 @@ local function wordTipFrame()
 	return wordTip.frame
 end
 
-local function hideTooltip(owner)
-	A.hideOwnedTooltip(owner)
-end
-
-local function buildButton()
-	local made=CreateFrame("Button",BUTTON_NAME,Minimap)
-	made:SetSize(31,31)
-	made:SetFrameStrata("MEDIUM")
-	made:SetFrameLevel((Minimap:GetFrameLevel()or 1)+8)
-	made:RegisterForClicks("LeftButtonUp","RightButtonUp")
-	made:RegisterForDrag("LeftButton")
-	made:SetClampedToScreen(true)
-
-	local background=made:CreateTexture(nil,"BACKGROUND")
-	background:SetSize(20,20)
-	background:SetPoint("CENTER")
-	background:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
-	A.paint(background,"minimapGround","vertex")
-
-	local icon=made:CreateTexture(nil,"ARTWORK")
-	icon:SetSize(19,19)
-	icon:SetPoint("CENTER")
-	icon:SetTexture(A.ICON_TEXTURE)
-	made.icon=icon
-
-	local border=made:CreateTexture(nil,"OVERLAY")
-	border:SetSize(52,52)
-	border:SetPoint("TOPLEFT")
-	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-
-	made:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-
-	made:SetScript("OnClick",function(_,mouseButton)
-		if mouseButton=="RightButton"then
-			if not A.openJournal(nil,"settings")then
-				print(A.chatPrefix().."the journal could not be built. /deathhistory settings opens the game's settings page")
-			end
-			return
-		end
-		A.toggleJournal()
-	end)
-
-	made:SetScript("OnDragStart",function(self)
-		self.dragging=true
-		self.dragFree=shiftHeld()or nil
-		self:SetScript("OnUpdate",self.dragFree and draggedFree or dragged)
-	end)
-	made:SetScript("OnDragStop",function(self)
-		local free=self.dragFree
-		self.dragging=nil
-		self.dragFree=nil
-		self:SetScript("OnUpdate",nil)
-		traceDrag(free)
-	end)
-	made:SetScript("OnHide",function(self)
-		self.dragging=nil
-		self.dragFree=nil
-		self:SetScript("OnUpdate",nil)
-	end)
-
-	made:SetScript("OnEnter",function(self)
-		if not GameTooltip then
-			return
-		end
-		local ok,err=pcall(showTooltip,self)
-		if not ok then
-			A.drop("minimap:tooltip",err)
-		end
-	end)
-	made:SetScript("OnLeave",function(self)
-		if not GameTooltip then
-			return
-		end
-		local ok,err=pcall(hideTooltip,self)
-		if not ok then
-			A.drop("minimap:tooltip",err)
-		end
-	end)
-
-	return made
-end
-
-local function buttonOrNil()
-	if button then
-		return button
-	end
-	if not Minimap then
-		return nil
-	end
-	local ok,made=pcall(buildButton)
-	if not ok or not made then
-		return nil
-	end
-	button=made
-	place()
-	return button
-end
-
-local function showPlaced()
-	if not buttonOrNil()then
-		return false
-	end
-	place()
-	return(pcall(button.Show,button))
-end
-
-function A.setMinimapShown(shown)
-	local ui=A.writable()and uiState(not shown)
-	if ui then
-		if shown then
-			ui.minimapShown=nil
-		else
-			ui.minimapShown=false
-		end
-	end
-
-	A.repaintSettingsTab()
-	if not shown then
-		if button then
-			pcall(button.Hide,button)
-		end
-		return true
-	end
-
-	return showPlaced()
-end
-
-function A.resetMinimap()
-	local ui=A.writable()and uiState(false)
-	if ui then
-		ui.minimapAngle=nil
-		ui.minimapFree=nil
-		ui.minimapShown=nil
-	end
-	A.repaintSettingsTab()
-	A.notifySettingsPage("minimapShown")
-	local shown=showPlaced()
-	A.trace("minimap",{state=shown and"reset"or"unbuilt",reason="reset"},"data")
-	return shown
-end
-
-function A.minimapPositionText()
-	if storedFree()then
-		return"free"
-	end
-	return("%d\194\176"):format(math.floor(storedAngle()+0.5)%360)
-end
-
-function A.minimapShown()
-	return storedShown()
-end
-
-function A.minimapButtonFrame()
-	return button
+local function drawWordTip(button,tip)
+	tip:SetOwner(button,"ANCHOR_LEFT")
+	A.styleTooltip(tip)
+	tip:ClearLines()
+	local lines,state=A.minimapLines()
+	local drawn=A.drawTooltipLines(tip,lines)
+	tip:Show()
+	A.trace("minimap/tooltip",{state=state,lines=drawn,frame="own"},"data")
+	return drawn
 end
 
 function A.minimapTipRaise()
+	local button=A.minimapState().built and A.minimapButton()or nil
 	if not(button and button:IsVisible())then
-		return nil
+		return nil,unreached()
 	end
 	local tip=wordTipFrame()
 	if tip==nil then
-		return nil
+		return nil,"no-button"
 	end
-	local ok,drawn=pcall(showTooltip,button,tip)
+	local ok,drawn=pcall(drawWordTip,button,tip)
 	if not ok then
 		A.drop("minimap:tooltip",drawn)
-		return nil
+		return nil,"no-button"
 	end
 	wordTip.up=tip:IsShown()==true
-	return wordTip.up and drawn or nil
+	if not wordTip.up then
+		return nil,"no-button"
+	end
+	return drawn
 end
 
 function A.minimapTipShown()
@@ -389,27 +319,19 @@ function A.minimapTipHide()
 		pcall(wordTip.frame.Hide,wordTip.frame)
 	end
 	wordTip.up=false
+	local button=A.minimapState().built and A.minimapButton()or nil
 	if button and GameTooltip then
-		pcall(hideTooltip,button)
+		pcall(A.hideOwnedTooltip,button)
 	end
-end
-
-function A.applyMinimapState()
-	if not storedShown()then
-		if button then
-			return(pcall(button.Hide,button))
-		end
-		return true
-	end
-
-	return showPlaced()
 end
 
 function A.minimapLogin()
 	local ok,placed=pcall(A.applyMinimapState)
 	if not ok then
 		A.drop("minimap:login",placed)
-	elseif not placed then
+		return
+	end
+	if not placed then
 		A.trace("minimap",{state="unbuilt",reason="login"},"data")
 	end
 end

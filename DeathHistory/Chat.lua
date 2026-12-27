@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -180,7 +180,7 @@ function A.makeChatTab()
 	if type(C_Timer)~="table"or type(C_Timer.After)~="function"then
 		return false
 	end
-	C_Timer.After(0,function()
+	C_Timer.After(0,A.timed("chat-tab",function()
 		local count=A.chatWindowCount()or 0
 		for index=A.chatWindowReserved()+1,count do
 			local name,open=A.chatWindowState(index)
@@ -205,6 +205,6 @@ function A.makeChatTab()
 		A.setChatWindow(index)
 		A.trace("chat-tab",{state="made",chatWindow=tostring(index)},"data")
 		A.say(("lines print in the new %s chat window"):format(CHAT_TAB_NAME))
-	end)
+	end))
 	return true
 end

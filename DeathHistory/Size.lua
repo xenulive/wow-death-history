@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -15,13 +15,18 @@ local STRING_KEY=7
 local NUMBER_KEY=5
 
 local SAVED_VARIABLE="DeathHistoryDB"
-local FILE_BYTES=EOL+#SAVED_VARIABLE+#(" = {")+EOL+#("}")+EOL
+local CHAR_VARIABLE="DeathHistoryCharDB"
+
+local function fileBytes(name)
+	return EOL+#name+#(" = {")+EOL+#("}")+EOL
+end
 
 local CONSTANT_CEILING=262143
 
 A.SIZE_CEILING=CONSTANT_CEILING
 
 A.SIZE_SAVED_VARIABLE=SAVED_VARIABLE
+A.SIZE_CHAR_VARIABLE=CHAR_VARIABLE
 
 local WARN_CONSTANTS=math.floor(CONSTANT_CEILING/2)
 local ALARM_CONSTANTS=math.floor(CONSTANT_CEILING*0.8)
@@ -190,7 +195,7 @@ local function walkStoredSize(store)
 			charsBytes=charsBytes+block
 		end,
 	}
-	local total=tableBytes(store,constants,tap)+FILE_BYTES
+	local total=tableBytes(store,constants,tap)+fileBytes(SAVED_VARIABLE)
 
 	local list=type(store.deaths)=="table"and store.deaths or{}
 	local generated=0
@@ -251,6 +256,71 @@ function A.storedSize(store)
 	end
 	A.trace("size",{constants=size.constants,ceiling=size.ceiling,bytes=size.total,held=size.deaths,
 		generated=size.generated,band=A.sizeBand(size),ms=ms},"data")
+	if subject==A.savedDB()then
+		A.noteSize(size)
+	end
+	return size,ms
+end
+
+A.SIZE_STEP=10
+
+function A.noteSize(size)
+	if not size.unloaded and A.writable()then
+		A.savedDB().sizeSeen={constants=size.constants,stored=size.deaths,room=size.headroomDeaths,
+			at=A.num((A.ask(time)))}
+	end
+end
+
+local function seenSize()
+	local db=A.savedDB()
+	if type(db)~="table"then
+		return nil,0
+	end
+	local seen,stored=db.sizeSeen,type(db.deaths)=="table"and#db.deaths or 0
+	if type(seen)=="table"and type(seen.constants)=="number"and seen.constants==seen.constants
+		and type(seen.stored)=="number"then
+		return seen,stored
+	end
+	return nil,stored
+end
+
+function A.sizeLogout()
+	if not A.writable()then
+		return
+	end
+	local seen,stored=seenSize()
+	local more=seen and stored-seen.stored
+	if not more or more<0 or more>=A.SIZE_STEP then
+		local size,ms=A.storedSize(A.savedDB())
+		A.trace("size-kept",{constants=size.constants,held=stored,ms=ms},"data")
+	end
+end
+
+function A.sizeAsSeen()
+	local seen,stored=seenSize()
+	local size
+	if seen and seen.stored<=stored then
+		size={constants=seen.constants,ceiling=A.SIZE_CEILING,deaths=stored,
+			headroom=math.max(A.SIZE_CEILING-seen.constants,0),headroomDeaths=A.num(seen.room)}
+	end
+	A.trace("size-login",{state=size and"read"or seen and"stale"or"unread",band=A.sizeBand(size),
+		constants=seen and seen.constants,held=stored},"data")
+	return size
+end
+
+function A.charFileSize()
+	local char,ceiling=A.charStore,A.SIZE_CEILING
+	local size
+	if type(char)~="table"then
+		size={unloaded=true,constants=0,ceiling=ceiling,headroom=ceiling,total=0}
+	else
+		local constants=constantSet()
+		constant(constants,CHAR_VARIABLE)
+		local total=tableBytes(char,constants)+fileBytes(CHAR_VARIABLE)
+		size={constants=constants.n,ceiling=ceiling,headroom=math.max(ceiling-constants.n,0),total=total}
+	end
+	A.trace("size",{source="character",constants=size.constants,ceiling=ceiling,bytes=size.total,
+		band=A.sizeBand(size)},"data")
 	return size
 end
 
@@ -399,4 +469,25 @@ function A.sizeNoticeLine(size)
 
 	return("stored deaths are past half the %d constant limit. Room for %s. /dh size")
 		:format(size.ceiling,left)
+end
+
+function A.charSizeLine(size)
+	if size.unloaded then
+		return"this character's file: not loaded, so not measured"
+	end
+	return("this character's file, with its backup and debug log: %d of %d distinct values used, %s")
+		:format(size.constants,size.ceiling,bytesText(size.total))
+end
+
+function A.charSizeNoticeLine(size)
+	local band=A.sizeBand(size)
+	if band=="loss"then
+		return("this character's saved file holds %d constants of %d. Past the limit the client cannot load "
+			.."it, and its backup and debug log are lost. Room for %d constants. /dh size")
+			:format(size.constants,size.ceiling,size.headroom)
+	elseif band=="caution"then
+		return("this character's saved file is past half the %d constant limit. Room for %d constants. /dh size")
+			:format(size.ceiling,size.headroom)
+	end
+	return nil
 end
