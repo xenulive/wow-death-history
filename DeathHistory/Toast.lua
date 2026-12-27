@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -55,6 +55,7 @@ function A.killerKey(k)
 end
 
 local indexes={}
+local stamp=0
 
 function A.killerIndex(db)
 	if type(db)~="table"or type(db.deaths)~="table"then
@@ -83,6 +84,11 @@ end
 
 function A.dropKillerIndex()
 	indexes={}
+	stamp=stamp+1
+end
+
+function A.deathsStamp()
+	return stamp
 end
 
 local function killerCount(rec)
@@ -234,7 +240,7 @@ function A.setToastLocked(on)
 	if toast then
 		pcall(toast.SetMovable,toast,previewUp or not on)
 	end
-	A.repaintSettingsTab()
+	A.settingsPaint()
 	return true
 end
 
@@ -345,7 +351,7 @@ local function onHide(f)
 	if previewUp then
 		previewUp=false
 		pcall(f.SetMovable,f,not A.toastLocked())
-		A.repaintSettingsTab()
+		A.settingsPaint()
 	end
 end
 
@@ -410,7 +416,7 @@ function A.toast(rec,forced,preview)
 	if previewUp and not preview then
 		previewUp=false
 		pcall(toast.SetMovable,toast,not A.toastLocked())
-		A.repaintSettingsTab()
+		A.settingsPaint()
 	end
 	if preview then
 		previewUp=true
@@ -425,11 +431,11 @@ function A.toast(rec,forced,preview)
 	local mine=token
 	toast:Show()
 	if type(C_Timer)=="table"and type(C_Timer.After)=="function"then
-		C_Timer.After(A.setting("toastSeconds"),function()
+		C_Timer.After(A.setting("toastSeconds"),A.timed("toast",function()
 			if token==mine then
 				toast:Hide()
 			end
-		end)
+		end))
 	end
 	return true
 end

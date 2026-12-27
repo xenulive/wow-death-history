@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -289,13 +289,67 @@ function A.roles()
 	return out
 end
 
+local HELP_ROWS={
+	{word="",text="opens or closes the death journal"},
+	{word="help",text="this list; commands is the same word, and help debug lists the maintenance words"},
+	{word="last",text="the newest death, line by line"},
+	{word="stats",text="every saved death folded into figures"},
+	{word="killer",lead=true,args=" <number> [name]",
+		text="types the killer of a death the game did not name; the number alone clears it"},
+	{word="settings",lead=true,args=" [page]",text="opens the Settings tab on a page; options is the same word"},
+	{word="settings find",sub=true,args=" <words>",text="opens the Settings tab on the settings the words find"},
+	{word="settings addons",sub=true,text="says where the settings page is in the game's options"},
+	{word="settings read",sub=true,text="prints what each control on that page reads beside the value stored"},
+	{word="simulate",text="saves a simulated death to try the views on"},
+	{word="simulate clear",text="removes every simulated death"},
+	{word="backup",text="what the backup copy the last logout kept holds"},
+	{word="restore",lead=true,args=" [pinned]",
+		text="merges the backup copy back; pinned merges the copy the last reset kept"},
+	{word="size",text="how much of the file's room the stored deaths use"},
+	{word="room",text="offers to remove the oldest deaths once the file is nine tenths full"},
+	{word="room confirm",text="removes the deaths room offered, keeping a copy"},
+	{word="reset",text="offers to delete every saved death"},
+	{word="reset confirm",text="deletes every saved death, keeping a copy"},
+	{word="lost",lead=true,args=" [accept]",
+		text="whether saved deaths went missing on this character; accept ends the login's line about it"},
+	{word="drops",text="the failures caught this session"},
+	{word="perf",lead=true,args=" [trace]",
+		text="the frame time the game's addon profiler reads; trace times a debug log write"},
+	{word="debug",debug=true,text="the debug log's newest entries"},
+	{word="debug clear",debug=true,text="empties the debug log"},
+	{word="debug forbidden",debug=true,text="tries an action the game forbids and logs the refusal"},
+	{word="debug sandbox",debug=true,text="starts a session-only store every view reads"},
+	{word="debug sandbox off",debug=true,text="ends the sandbox"},
+	{word="debug fixture",debug=true,args=" [<number>]",text="fills the sandbox with generated deaths, 40 or as many as asked up to 5000"},
+	{word="debug fixture clear",debug=true,text="removes the generated deaths from the sandbox"},
+	{word="debug ceiling",debug=true,args=" <number>|clear",text="the constant limit the sandbox measures against"},
+	{word="window",debug=true,lead=true,args=" <words>",text="opens a view and prints its rectangle in screen pixels"},
+}
+
+A.HELP_ROWS=HELP_ROWS
+
+local USAGE={}
+for i,row in ipairs(HELP_ROWS)do
+	USAGE[i]=("/dh%s%s: %s"):format(row.word~=""and(" "..row.word)or"",row.args or"",row.text)
+end
+
 A.UI_CONFIG={
 	folder="DeathHistory",
 	name="DeathHistory",
 	ui=function()
 		local db=type(A.savedDB)=="function"and A.savedDB()or nil
-		return type(db)=="table"and type(db.ui)=="table"and db.ui or nil
+		if type(db)~="table"or type(db.ui)~="table"then
+			return nil
+		end
+		if type(A.writable)=="function"and not A.writable()then
+			return nil
+		end
+		return db.ui
 	end,
+	settings=function(create)
+		return A.settingsStore(create)
+	end,
+	sections={"Killers","World map"},
 	palette={flat=FLAT,blizzard=BLIZZARD},
 	overlay=function()
 		local key=A.typePalette()
@@ -316,5 +370,24 @@ A.UI_CONFIG={
 		credit="Xenu",
 		forever={name="Xenu Live",note="Normal",faction="Alliance",class="WARLOCK"},
 		retail={name="Xenu",note="Sentinels",faction="Alliance",class="WARLOCK"},
+	},
+	commands={slash="/dh",usage=USAGE},
+	minimap={
+		icon=A.ICON_TEXTURE,
+		click=function()
+			A.toggleJournal()
+		end,
+		lines=function()
+			return A.minimapTooltipLines()
+		end,
+		menu=function()
+			return A.minimapMenuEntries()
+		end,
+		fallback=function()
+			A.minimapMenuFallback()
+		end,
+	},
+	windows={
+		journal={width=760,height=710,floorW=632,floorH=700},
 	},
 }

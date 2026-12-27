@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -50,6 +50,8 @@ local window
 
 local token=0
 
+local sampleLater
+
 local function sample(mine)
 	if mine~=token or not window then
 		return
@@ -63,9 +65,13 @@ local function sample(mine)
 			window.max=value
 		end
 	end
-	C_Timer.After(SAMPLE_SECONDS,function()
+	sampleLater(mine)
+end
+
+function sampleLater(mine)
+	C_Timer.After(SAMPLE_SECONDS,A.timed("perf",function()
 		sample(mine)
-	end)
+	end))
 end
 
 function A.perfHalt()
@@ -83,10 +89,7 @@ function A.perfOpen(record)
 		window.counts[COUNTS[i].key]=metric(api,COUNTS[i].metric)
 	end
 	if C_Timer and C_Timer.After then
-		local mine=token
-		C_Timer.After(SAMPLE_SECONDS,function()
-			sample(mine)
-		end)
+		sampleLater(token)
 	end
 end
 

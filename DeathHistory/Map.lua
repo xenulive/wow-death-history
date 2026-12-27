@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -47,10 +47,6 @@ end
 
 function A.isMapMarker(v)
 	return choice(A.MAP_MARKERS,v)~=nil
-end
-
-function A.isMapMarkerColor(v)
-	return choice(A.MAP_MARKER_COLORS,v)~=nil
 end
 
 local MAX_DEPTH=12
@@ -153,9 +149,12 @@ function A.holdMapLayer(layer,marker)
 	heldMarker=layer and marker or nil
 end
 
-function A.mapLayers()
+function A.mapLayers(zone)
 	if heldLayer then
 		return heldLayer=="points"or heldLayer=="both",heldLayer=="heat"or heldLayer=="both"
+	end
+	if zone and not A.setting("mapZone")then
+		return false,false
 	end
 	return A.setting("mapPoints"),A.setting("mapHeatmap")
 end

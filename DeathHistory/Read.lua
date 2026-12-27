@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -89,7 +89,7 @@ function A.put(rec,key,value,why)
 end
 
 local function num(v)
-	if type(v)=="number"and A.readable(v)then
+	if type(v)=="number"and A.readable(v)and v==v then
 		return v
 	end
 	return nil

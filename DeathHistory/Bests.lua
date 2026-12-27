@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -64,13 +64,48 @@ local function stretches(records)
 	return out
 end
 
-local function topKiller(records)
-	local rows=A.stats(records).killers.rows
-	local top=rows[1]
-	if top then
-		return top.key,top.name,top.count
+local function countKiller(killers,rec)
+	local key=A.killerKey(rec.killer)
+	if not key then
+		return
 	end
-	return nil
+	local id=A.num(rec.id)or 0
+	local g=killers[key]
+	if not g then
+		killers[key]={key=key,count=1,id=id,rec=rec}
+		return
+	end
+	g.count=g.count+1
+	if id>g.id then
+		g.id,g.rec,g.name=id,rec,nil
+	end
+end
+
+local function named(g)
+	g.name=g.name or A.killerLabel(g.rec,true)
+	return g
+end
+
+local function topKiller(killers)
+	local top
+	for _,g in pairs(killers)do
+		if top==nil or g.count>top.count
+			or(g.count==top.count and A.rankedBefore(named(g),named(top)))then
+			top=g
+		end
+	end
+	return top and named(top)or nil
+end
+
+function A.topKillers(records,rec)
+	local killers={}
+	for _,other in ipairs(records)do
+		countKiller(killers,other)
+	end
+	local top=topKiller(killers)
+	local before=top and{key=top.key,name=top.name,count=top.count}or nil
+	countKiller(killers,rec)
+	return before,topKiller(killers)
 end
 
 function A.newBests(rec,db)
@@ -122,10 +157,9 @@ function A.newBests(rec,db)
 	end
 	local key=A.killerKey(rec.killer)
 	if key then
-		local before=topKiller(earlier)
-		local after,name,n=topKiller(with)
-		if after==key and before~=key and n>=TOP_KILLER_FLOOR then
-			milestones[#milestones+1]={key="topKiller",text=tostring(name).." is now your top killer"}
+		local before,after=A.topKillers(earlier,rec)
+		if after and after.key==key and(before==nil or before.key~=key)and after.count>=TOP_KILLER_FLOOR then
+			milestones[#milestones+1]={key="topKiller",text=tostring(after.name).." is now your top killer"}
 		end
 	end
 

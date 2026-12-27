@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -9,8 +9,8 @@ local function count(n,noun)
 	return("%d %s%s"):format(n,noun,n==1 and""or"s")
 end
 
-local function lostLine()
-	local lost,db=A.lost,A.savedDB()
+function A.lossText()
+	local lost,db=A.lossHeld(),A.savedDB()
 	if not(lost and db)then
 		return nil
 	end
@@ -21,6 +21,9 @@ local function lostLine()
 	if lost.why=="count"and lost.count then
 		return("saved deaths are missing. This character last saw %d saved, and the saved file now holds %d, fewer than deletions account for. %s"):format(
 			lost.count,holds,back)
+	elseif lost.why=="other"then
+		return("saved deaths are missing. The saved file was lost after this character last saw it, with death #%d%s, and another character has saved to a new one since. %s"):format(
+			lost.seq,lost.count and(" and "..lost.count.." saved")or"",back)
 	end
 	return("saved deaths are missing. This character last saw death #%d%s, and the saved file now holds %d. %s"):format(
 		lost.seq,lost.count and(" with "..lost.count.." saved")or"",holds,back)
@@ -38,12 +41,28 @@ local function sizeLine()
 	if not A.savedDB()then
 		return nil
 	end
-	local ok,size=pcall(A.storedSize,A.savedDB())
+	local ok,size=pcall(A.sizeAsSeen)
 	if not ok then
 		A.drop("login:size",size)
 		return nil
 	end
-	local line=A.sizeNoticeLine(size)
+	local line=size and A.sizeNoticeLine(size)
+	if not line then
+		return nil
+	end
+	return line,A.sizeBand(size)=="loss"and"fault"or"standing"
+end
+
+local function charSizeLine()
+	if type(A.charStore)~="table"then
+		return nil
+	end
+	local ok,size=pcall(A.charFileSize)
+	if not ok then
+		A.drop("login:charSize",size)
+		return nil
+	end
+	local line=A.charSizeNoticeLine(size)
 	if not line then
 		return nil
 	end
@@ -57,19 +76,26 @@ function A.loginLines()
 	end
 
 	local size,sizeRegister=sizeLine()
+	local charSize,charRegister=charSizeLine()
 
-	local lost=lostLine()
+	local lost=A.lossText()
 	if lost then
 		add(lost,"fault")
 	end
 	if not A.savedDB()then
 		add("nothing is saved: the saved file did not load","fault")
 	end
-	if A.newer then
-		add(A.refusedText("newer-schema"),"fault")
+	if A.held then
+		add(A.refusedText(A.held),"fault")
+	end
+	if charRegister=="fault"and sizeRegister~="fault"then
+		size,sizeRegister,charSize,charRegister=charSize,charRegister,size,sizeRegister
 	end
 	if size then
 		add(size,sizeRegister)
+	end
+	if charSize then
+		add(charSize,charRegister)
 	end
 
 	local refused=type(A.charStore)=="table"and A.charStore.backupRefused or nil

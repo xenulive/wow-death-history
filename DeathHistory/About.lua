@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -485,7 +485,7 @@ local function paintCredits(half,row,credits,x,y)
 	return drew,math.max(drew-1,0)*step
 end
 
-local function pageSize(host)
+function A.pageSize(host)
 	return A.num(host.pageW)or HOST_W,A.num(host.pageH)or HOST_H
 end
 
@@ -805,7 +805,7 @@ function A.paintAboutPage(host)
 	end
 	local records=counted()
 	local stats=A.stats(records)
-	local width,height=pageSize(about.host)
+	local width,height=A.pageSize(about.host)
 
 	local leftOk,unread,credits,laid=false,nil,nil,nil
 	if about.left then

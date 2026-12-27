@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -9,8 +9,8 @@ function A.writable()
 	if not A.savedDB()then
 		return false,"not-loaded"
 	end
-	if A.newer then
-		return false,"newer-schema"
+	if A.held then
+		return false,A.held
 	end
 	return true
 end
@@ -41,6 +41,7 @@ function A.removed(n)
 	local db=A.savedDB()
 	if n>0 then
 		db.removed=(A.num(db.removed)or 0)+n
+		db.sizeSeen=nil
 	end
 end
 
@@ -113,7 +114,7 @@ function A.reset()
 		db.nextId=math.max(db.nextId,A.lost.seq)
 		A.lost=nil
 	end
-	A.charStore.lost=nil
+	A.charStore.lost,db.losses=nil,nil
 	A.mark()
 	A.trace("store",{op="reset",n=n,held=0},"data")
 	A.redrawMap()

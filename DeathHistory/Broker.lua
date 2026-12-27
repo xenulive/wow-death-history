@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -72,13 +72,13 @@ local function armMidnight()
 		return
 	end
 	midnightAt=due
-	C_Timer.After(delay,function()
+	C_Timer.After(delay,A.timed("midnight",function()
 		if midnightAt~=due then
 			return
 		end
 		midnightAt=nil
 		A.brokerRefresh()
-	end)
+	end))
 end
 
 local function refresh()
@@ -96,7 +96,15 @@ function A.brokerRefresh()
 	end
 end
 
-local HINT="Click: journal \194\183 Right click: settings"
+local function onClick(frame,button)
+	if button=="RightButton"then
+		A.openMinimapMenu(frame,A.minimapMenuEntries())
+	else
+		A.toggleJournal()
+	end
+end
+
+local HINT="Click: journal \194\183 Right click: menu"
 
 local function pair(left,right,leftColor,rightColor)
 	return{left=left,right=right,leftColor=leftColor,rightColor=rightColor}
@@ -111,14 +119,13 @@ local function deathCount(n)
 	return("%d death%s"):format(n,n==1 and""or"s")
 end
 
-function A.minimapLines()
+function A.minimapTooltipLines()
 	local accent,dim,text=tone("accent"),tone("dim"),tone("text")
 	local hint=pair(HINT,nil,dim)
 	local n=today()
 	local rec=A.last()
 	if type(rec)~="table"then
-		return{pair("DeathHistory","0 today",accent,text),pair("No deaths saved yet",nil,text),
-			pair(" "),hint},{state="empty"}
+		return{pair("No deaths saved yet",nil,text),pair(" "),hint},{right="0 today",rightColor=text}
 	end
 
 	local db=A.db()
@@ -128,7 +135,7 @@ function A.minimapLines()
 			total=total+1
 		end
 	end
-	local lines={pair("DeathHistory",n and("%d today"):format(n)or nil,accent,text)}
+	local lines={}
 	if n then
 		lines[#lines+1]=pair("Today",deathCount(n),text,n>0 and tone("figureBad")or text)
 	end
@@ -162,22 +169,7 @@ function A.minimapLines()
 
 	lines[#lines+1]=pair(" ")
 	lines[#lines+1]=hint
-	return lines,{total=total}
-end
-
-function A.drawTooltipLines(tooltip,lines)
-	local drawn=0
-	for _,held in ipairs(lines or{})do
-		local l=held.leftColor or{1,1,1}
-		if held.right~=nil then
-			local r=held.rightColor or l
-			tooltip:AddDoubleLine(held.left,held.right,l[1],l[2],l[3],r[1],r[2],r[3])
-		else
-			tooltip:AddLine(held.left,l[1],l[2],l[3])
-		end
-		drawn=drawn+1
-	end
-	return drawn
+	return lines,{right=n and("%d today"):format(n)or nil,rightColor=text}
 end
 
 local function drawTooltip(tooltip)
@@ -211,8 +203,8 @@ function A.brokerRegister(via)
 			label="DeathHistory",
 			text="0 today",
 			icon=A.ICON_TEXTURE,
-			OnClick=function()
-				local clicked,err=pcall(A.toggleJournal)
+			OnClick=function(frame,button)
+				local clicked,err=pcall(onClick,frame,button)
 				if not clicked then
 					A.drop("broker:click",err)
 				end

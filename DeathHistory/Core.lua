@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -6,6 +6,10 @@
 local ADDON,A=...
 
 A.SCHEMA=1
+
+A.MIGRATIONS={}
+
+local LOSSES_MAX=8
 
 A.ICON_TEXTURE="Interface\\AddOns\\DeathHistory\\Media\\Icon.tga"
 
@@ -63,12 +67,60 @@ local function logDrop(reason,err)
 	end
 end
 
+local telling,told=false,false
+
+local function tellDrop(reason)
+	if not telling or told then
+		return
+	end
+	told=true
+	if not reason:find("^command:")then
+		pcall(A.say,"something failed and was caught: /dh drops lists it")
+	end
+end
+
 function A.drop(reason,err)
 	local d=A.drops[reason]or{count=0}
 	d.count=d.count+1
 	d.err=d.err or err
 	A.drops[reason]=d
 	logDrop(reason,d.err)
+	tellDrop(reason)
+end
+
+local function settled(where,ok,...)
+	if not ok then
+		A.drop(where,(...))
+	end
+	return ok,...
+end
+
+function A.contained(where,fn,...)
+	return settled(where,pcall(fn,...))
+end
+
+function A.timed(name,fn)
+	return function(...)
+		A.contained("timer:"..name,fn,...)
+	end
+end
+
+function A.clientBuild()
+	if type(GetBuildInfo)~="function"then
+		return nil,"absent"
+	end
+	local ok,client,build,_,interface=pcall(GetBuildInfo)
+	if not ok then
+		return nil,"threw"
+	end
+	return{client=client,build=build,interface=interface}
+end
+
+function A.buildText()
+	local held,why=A.clientBuild()
+	return("%s %s on %s"):format(ADDON,A.version or"with no version read",
+		held and("client %s, build %s, interface %s"):format(tostring(held.client),tostring(held.build),tostring(held.interface))
+			or"a client whose build was not read: "..why)
 end
 
 local handlers={}
@@ -106,6 +158,17 @@ function A.db()
 	return A.sandbox or A.store
 end
 
+function A.deepCopy(value)
+	if type(value)~="table"then
+		return value
+	end
+	local copy={}
+	for key,inner in pairs(value)do
+		copy[key]=A.deepCopy(inner)
+	end
+	return copy
+end
+
 function A.savedDB()
 	return A.store
 end
@@ -114,6 +177,34 @@ local function number(v)
 	return type(v)=="number"and v or nil
 end
 
+local function now()
+	local ok,seconds=pcall(time)
+	return ok and number(seconds)or nil
+end
+
+local function openStore(stored)
+	if type(stored)~="table"then
+		return{},"fresh"
+	end
+	local layout=number(stored.schema)or 1
+	if layout==A.SCHEMA then
+		return stored,"current"
+	elseif layout>A.SCHEMA then
+		return stored,"newer"
+	end
+	local db=A.deepCopy(stored)
+	while layout<A.SCHEMA do
+		if not A.contained("migrate:"..layout,A.MIGRATIONS[layout],db)then
+			return A.deepCopy(stored),"failed"
+		end
+		layout=layout+1
+		db.schema=layout
+	end
+	return db,"migrated"
+end
+
+local HELD={newer="newer-schema",failed="migrate-failed"}
+
 function A.mark()
 	local db,char=A.store,A.charStore
 	if db and char then
@@ -121,6 +212,7 @@ function A.mark()
 		char.seq=db.nextId
 		char.count=#db.deaths
 		char.gone=number(db.removed)or 0
+		char.at=now()
 	end
 end
 
@@ -132,12 +224,59 @@ local function lossFound(db,char)
 	if saw and gone and type(db.deaths)=="table"and saw-#db.deaths>(number(db.removed)or 0)-gone then
 		return"count"
 	end
+	if seen and type(db.losses)=="table"then
+		for _,loss in ipairs(db.losses)do
+			if type(loss)=="table"and(number(loss.at)or 0)>(number(char.at)or 0)and(number(loss.restored)or 0)<seen then
+				return"other"
+			end
+		end
+	end
 	return nil
+end
+
+local LOSS_WHY={count="count",other="other"}
+
+function A.lossHeld()
+	local char=A.charStore
+	local mark=type(char)=="table"and type(char.lost)=="table"and char.lost or nil
+	if not mark then
+		return A.lost
+	end
+	return{seq=number(mark.seq)or number(char.seq)or 0,count=number(mark.count),why=LOSS_WHY[mark.why]or"seq"}
+end
+
+local function noteLoss(db,lost)
+	local losses=type(db.losses)=="table"and db.losses or{}
+	losses[#losses+1]={at=now(),seq=lost.seq,count=lost.count}
+	while#losses>LOSSES_MAX do
+		table.remove(losses,1)
+	end
+	db.losses=losses
+end
+
+function A.acceptLoss()
+	local ok,why=A.writable()
+	if not ok then
+		return nil,why
+	end
+	local lost,db=A.lossHeld(),A.store
+	if not lost then
+		return false
+	end
+	db.nextId=math.max(db.nextId,lost.seq)
+	A.lost,A.charStore.lost=nil,nil
+	local held=A.backupHeld()
+	if held then
+		held.accepted=true
+	end
+	A.mark()
+	A.trace("store",{op="accepted",n=#db.deaths},"data")
+	return true
 end
 
 A.on("ADDON_LOADED",function(loaded)
 	if loaded~=ADDON then
-		if loaded=="Blizzard_WorldMap"then
+		if loaded=="Blizzard_WorldMap"or loaded=="Blizzard_BattlefieldMap"then
 			A.attachMap()
 		end
 		if A.loggedIn then
@@ -145,12 +284,12 @@ A.on("ADDON_LOADED",function(loaded)
 		end
 		return
 	end
-	local fresh=type(DeathHistoryDB)~="table"
-	local db=fresh and{}or DeathHistoryDB
+	local db,state=openStore(DeathHistoryDB)
 	local char=type(DeathHistoryCharDB)=="table"and DeathHistoryCharDB or{}
-	DeathHistoryDB,DeathHistoryCharDB=db,char
-	A.newer=number(db.schema)~=nil and db.schema>A.SCHEMA or nil
-	if not A.newer then
+	DeathHistoryCharDB=char
+	A.held=HELD[state]
+	if not A.held then
+		DeathHistoryDB=db
 		db.schema=A.SCHEMA
 		db.logins=nil
 		db.deaths=type(db.deaths)=="table"and db.deaths or{}
@@ -160,7 +299,9 @@ A.on("ADDON_LOADED",function(loaded)
 		if type(db.open)~="table"then
 			db.open=nil
 		end
+		db.ui=type(db.ui)=="table"and db.ui or{}
 	end
+	local scaleMove=not A.held and A.moveWindowScale(db)or nil
 	A.store,A.charStore=db,char
 	A.syncLargeText()
 	local chars=0
@@ -169,23 +310,24 @@ A.on("ADDON_LOADED",function(loaded)
 			chars=chars+1
 		end
 	end
-	A.trace("load",{state=fresh and"fresh"or A.newer and"newer"or"current",
-		held=type(db.deaths)=="table"and#db.deaths or nil,chars=chars},"data")
-	local mark=type(char.lost)=="table"and char.lost or nil
-	local seen=number(char.seq)
-	if mark then
-		A.lost={seq=number(mark.seq)or seen or db.nextId,count=number(mark.count),
-			why=mark.why=="count"and"count"or"seq"}
-	else
+	local built,unbuilt=A.clientBuild()
+	built=built or{}
+	A.trace("load",{state=state,held=type(db.deaths)=="table"and#db.deaths or nil,chars=chars,
+		scale=scaleMove,version=A.version,client=built.client,gameBuild=built.build,
+		interface=built.interface,reason=unbuilt},"data")
+	A.lost=A.lossHeld()
+	if not A.lost then
 		local why=lossFound(db,char)
-		if why=="seq"or(why and not A.newer)then
-			A.lost={seq=seen or number(db.nextId)or 0,count=number(char.count),why=why}
-			if not A.newer then
-				char.lost={seq=A.lost.seq,count=A.lost.count,why=why,
-					at=type(time)=="function"and number(time())or nil}
+		if why=="seq"or(why and not A.held)then
+			A.lost={seq=number(char.seq)or number(db.nextId)or 0,count=number(char.count),why=why}
+			if not A.held then
+				char.lost={seq=A.lost.seq,count=A.lost.count,why=why,at=now()}
+				if why~="other"then
+					noteLoss(db,A.lost)
+				end
 				A.trace("store",{op="lost",reason=why,n=#db.deaths},"data")
 			end
-		elseif not A.newer then
+		elseif not A.held then
 			A.mark()
 		end
 	end
@@ -194,15 +336,42 @@ A.on("ADDON_LOADED",function(loaded)
 	end
 end)
 
-A.on("PLAYER_LOGIN",function()
-	local ok,err=pcall(A.announceLogin)
-	if not ok then
-		A.drop("login",err)
+A.LOGIN_STEPS={
+	{name="lines",run=function()A.announceLogin()end},
+	{name="tell",run=function()
+		telling=true
+		if A.drops["login:lines"]then
+			tellDrop("login:lines")
+		end
+	end},
+	{name="tooltip",run=function()A.tooltipLogin()end},
+	{name="map",run=function()A.attachMap()end},
+	{name="settings",run=function()A.buildSettings()end},
+	{name="minimap",run=function()A.minimapLogin()end},
+	{name="dock",run=function()
+		A.loggedIn=true
+		A.brokerRegister("login")
+	end},
+}
+
+A.LOGOUT_STEPS={
+	{name="played",run=function()A.logoutPlayed()end},
+	{name="backup",run=function()A.logoutBackup()end},
+	{name="size",run=function()A.sizeLogout()end},
+}
+
+local function runSteps(event,steps)
+	for _,step in ipairs(steps)do
+		A.contained(event..":"..tostring(step.name),step.run)
 	end
-	A.tooltipLogin()
-	A.attachMap()
-	A.buildSettings()
-	A.minimapLogin()
-	A.loggedIn=true
-	A.brokerRegister("login")
+end
+
+A.on("PLAYER_LOGIN",function()
+	telling,told=false,false
+	runSteps("login",A.LOGIN_STEPS)
+end)
+
+A.on("PLAYER_LOGOUT",function()
+	telling=false
+	runSteps("logout",A.LOGOUT_STEPS)
 end)

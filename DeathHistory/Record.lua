@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -9,6 +9,8 @@ local RECAP_DELAY=2
 local REPEAT_SECONDS=2
 
 local lastDeathClock,combatSince,encounter
+
+local unsaved=false
 
 local function now()
 	if type(time)~="function"then
@@ -76,52 +78,108 @@ local function applyKiller(rec,killer,why,read)
 	return classRead
 end
 
-local function capture(simulated)
+local function part(rec,field,fn,...)
+	local ok,a,b,c=pcall(fn,...)
+	if ok then
+		return a,b,c
+	end
+	A.put(rec,field,nil,"threw")
+	A.drop("capture:"..field,a)
+	return nil,"threw"
+end
+
+local function encounterNow()
+	if not encounter then
+		return nil
+	end
+	return{
+		id=encounter.id,
+		name=encounter.name,
+		difficulty=encounter.difficulty,
+		seconds=math.floor(GetTime()-encounter.startedAt+0.5),
+	}
+end
+
+local function maxHealthNow()
+	return A.num((A.ask(UnitHealthMax,"player")))
+end
+
+local function traceDeath(stored,reading,classRead)
+	local k=type(stored.killer)=="table"and stored.killer or{}
+	local near=stored.nearby
+	A.trace("death",{id=stored.id,simulated=stored.simulated,guard=stored.guard,from=k.from,
+		kind=k.kind,class=classRead,missing=A.missingText(stored),build=reading.state,named=reading.loadoutRead,
+		hero=reading.heroRead,pvp=reading.pvpTalents,events=stored.damage and stored.damage.events,
+		attackers=stored.attackers,hidden=stored.attackersHidden,
+		plates=near and(near.creatures+near.players)or nil})
+end
+
+local function capture(simulated,clock)
 	local ok,why=A.writable()
 	if not ok then
 		A.drop("store:"..why)
 		return nil,why
 	end
-	local rec={simulated=simulated or nil,guard=A.guard()}
-	A.put(rec,"at",now())
-	A.who(rec,A.savedDB().chars)
-	A.timeFields(rec)
-	A.put(rec,"talents",A.talents())
-	local build,reading=A.readTalents()
-	rec.build=build
-	A.where(rec)
-	A.situation(rec,combatSince)
-	A.put(rec,"party",A.party())
-	A.put(rec,"durability",A.durability())
-	A.put(rec,"gear",A.equipped())
-	if encounter then
-		rec.encounter={
-			id=encounter.id,
-			name=encounter.name,
-			difficulty=encounter.difficulty,
-			seconds=math.floor(GetTime()-encounter.startedAt+0.5),
-		}
+	local rec={simulated=simulated or nil}
+	rec.guard=part(rec,"guard",A.guard)
+	A.put(rec,"at",part(rec,"at",now))
+	part(rec,"who",A.who,rec,A.savedDB().chars)
+	part(rec,"time",A.timeFields,rec)
+	A.put(rec,"talents",part(rec,"talents",A.talents))
+	local build,buildReading=part(rec,"build",A.readTalents)
+	local buildRead=type(build)=="table"
+	rec.build=buildRead and build or{reason="error"}
+	local reading=buildRead and buildReading or{state="error"}
+	part(rec,"where",A.where,rec)
+	part(rec,"situation",A.situation,rec,combatSince)
+	A.put(rec,"party",part(rec,"party",A.party))
+	A.put(rec,"durability",part(rec,"durability",A.durability))
+	A.put(rec,"gear",part(rec,"gear",A.equipped))
+	rec.encounter=part(rec,"encounter",encounterNow)
+	A.put(rec,"nearby",part(rec,"nearby",A.nearby))
+	local maxHealth=part(rec,"maxHealth",maxHealthNow)
+	local killer,kwhy,recapRead=part(rec,"recap",A.readRecap)
+	part(rec,"damage",applyReading,rec,recapRead,kwhy,maxHealth)
+	local classRead=part(rec,"killer",applyKiller,rec,killer,kwhy,"death")
+	local ran,stored,swhy=pcall(A.add,rec)
+	if not ran then
+		A.drop("capture:store",stored)
+		stored,swhy=A.find(rec.id)==rec and rec or nil,"threw"
 	end
-	A.put(rec,"nearby",A.nearby())
-	local maxHealth=A.num((A.ask(UnitHealthMax,"player")))
-	local killer,kwhy,recapRead=A.readRecap()
-	applyReading(rec,recapRead,kwhy,maxHealth)
-	local classRead=applyKiller(rec,killer,kwhy,"death")
-	local stored,swhy=A.add(rec)
-	if stored then
-		local k=type(stored.killer)=="table"and stored.killer or{}
-		local near=stored.nearby
-		A.trace("death",{id=stored.id,simulated=stored.simulated,guard=stored.guard,from=k.from,
-			kind=k.kind,class=classRead,missing=A.missingText(stored),build=reading.state,named=reading.loadoutRead,
-			hero=reading.heroRead,pvp=reading.pvpTalents,events=stored.damage and stored.damage.events,
-			attackers=stored.attackers,hidden=stored.attackersHidden,
-			plates=near and(near.creatures+near.players)or nil})
+	if not stored then
+		return nil,swhy
 	end
-	return stored,swhy,maxHealth
+	if not simulated then
+		A.savedDB().open={id=stored.id}
+		lastDeathClock,unsaved=clock,false
+	end
+	local traced,err=pcall(traceDeath,stored,reading,classRead)
+	if not traced then
+		A.drop("capture:trace",err)
+	end
+	return stored,nil,maxHealth
 end
 
 function A.simulate()
 	return capture(true)
+end
+
+local function tellUnsaved()
+	if unsaved then
+		return
+	end
+	unsaved=true
+	local function tell()
+		if unsaved then
+			unsaved=false
+			A.say("this death was not saved: /dh drops says why")
+		end
+	end
+	if type(C_Timer)=="table"and type(C_Timer.After)=="function"then
+		C_Timer.After(REPEAT_SECONDS,A.timed("unsaved",tell))
+	else
+		tell()
+	end
 end
 
 local function readLater(rec,maxHealth)
@@ -136,6 +194,8 @@ local function readLater(rec,maxHealth)
 		local classRead=applyKiller(rec,killer,nil,"later")
 		A.trace("later",{id=rec.id,from=killer.from,kind=killer.kind,class=classRead,
 			events=wrote and rec.damage.events or nil,attackers=wrote and rec.attackers or nil})
+		A.dropKillerIndex()
+		A.brokerRefresh()
 	else
 		A.trace("later",{id=rec.id,reason=kwhy})
 	end
@@ -175,29 +235,42 @@ function A.setCharacterRecorded(enabled,guid)
 end
 
 A.on("PLAYER_DEAD",function()
-	A.endSandbox("death")
-	local clock=GetTime()
-	if lastDeathClock and clock-lastDeathClock<REPEAT_SECONDS then
+	local ended,eerr=pcall(A.endSandbox,"death")
+	if not ended then
+		A.drop("capture:sandbox",eerr)
+	end
+	local clock=A.num((A.ask(GetTime)))
+	if clock and lastDeathClock and clock-lastDeathClock<REPEAT_SECONDS then
 		A.trace("repeat",{seconds=math.floor((clock-lastDeathClock)*10+0.5)/10},"capture")
 		return
 	end
-	lastDeathClock=clock
-	if not A.characterRecorded()then
+	local asked,recorded=pcall(A.characterRecorded)
+	if not asked then
+		A.drop("capture:recorded",recorded)
+	elseif not recorded then
+		lastDeathClock=clock
 		A.trace("capture",{reason="muted"},"capture")
 		return
 	end
-	local rec,_,maxHealth=capture(false)
+	local ran,rec,_,maxHealth=pcall(capture,false,clock)
+	if not ran then
+		A.drop("handler:PLAYER_DEAD",rec)
+		rec=nil
+	end
 	if not rec then
+		tellUnsaved()
 		return
 	end
-	A.savedDB().open={id=rec.id}
-	A.playCue("saved",rec.id)
 	local killer=rec.killer
 	if(killer==nil or killer.from~="recap")and type(C_Timer)=="table"and type(C_Timer.After)=="function"then
 		C_Timer.After(RECAP_DELAY,function()
-			readLater(rec,maxHealth)
+			local read,err=pcall(readLater,rec,maxHealth)
+			if not read then
+				A.drop("capture:later",err)
+			end
 		end)
 	end
+	A.playCue("saved",rec.id)
 end)
 
 local function openRecord()

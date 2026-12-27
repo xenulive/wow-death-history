@@ -1,4 +1,4 @@
--- DeathHistory 0.54.3
+-- DeathHistory 0.61.0
 -- Author:  Xenu-Sentinels
 -- Project: wow-death-history
 --          https://github.com/xenulive/wow-death-history
@@ -33,7 +33,7 @@ local function count(n,noun)
 	return("%d %s%s"):format(n,noun,n==1 and""or"s")
 end
 
-local function ranked(a,b)
+function A.rankedBefore(a,b)
 	if a.count~=b.count then
 		return a.count>b.count
 	end
@@ -61,7 +61,7 @@ local function add(t,key,name,id)
 end
 
 local function cut(t)
-	table.sort(t.list,ranked)
+	table.sort(t.list,A.rankedBefore)
 	local rows={}
 	for i=1,math.min(TOP,#t.list)do
 		rows[i]=t.list[i]
